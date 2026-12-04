@@ -1,0 +1,19 @@
+export const DEFAULT_RELAY_URL = 'http://127.0.0.1:8765';
+
+export const RELAY_DOWN_MESSAGE =
+  'Реле недоступно. Запрос сохранён в очереди и будет отправлен повторно.';
+
+export const RELAY_URL_TOKEN_MESSAGE = 'В адресе реле не должно быть логина или токена.';
+
+export const RELAY_URL_PROTOCOL_MESSAGE = 'Адрес реле должен начинаться с http:// или https://.';
+
+export const STATUS_LABEL = {
+  pending: 'жду ответ…',
+  answered: 'ответ',
+  diary: 'записано в дневник',
+  error: 'ошибка',
+} as const;
+
+export const HISTORY_LIMIT = 200;
+
+export const POLL_INTERVAL_MS = 4000;

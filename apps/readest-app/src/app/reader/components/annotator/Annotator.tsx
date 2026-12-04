@@ -113,6 +113,10 @@ import {
   removeGlobalAnnotationOverlays,
 } from '../../utils/globalAnnotations';
 import { annotationToolButtons } from './AnnotationTools';
+import { locationFromReader } from '@/mudrec/payload';
+import MudrecComposer from '@/mudrec/ui/MudrecComposer';
+import MudrecMenuIcon from '@/mudrec/ui/MudrecMenuIcon';
+import MudrecSync from '@/mudrec/ui/MudrecSync';
 import AnnotationRangeEditor from './AnnotationRangeEditor';
 import PageTurnHint from './PageTurnHint';
 import SelectionRangeEditor from './SelectionRangeEditor';
@@ -298,6 +302,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const [dictionaryXRayOnly, setDictionaryXRayOnly] = useState(false);
   const [showDeepLPopup, setShowDeepLPopup] = useState(false);
   const [showProofreadPopup, setShowProofreadPopup] = useState(false);
+  const [showMudrec, setShowMudrec] = useState(false);
+  const [mudrecSource, setMudrecSource] = useState<'menu' | 'palette'>('menu');
   const [trianglePosition, setTrianglePosition] = useState<Position>();
   const [annotPopupPosition, setAnnotPopupPosition] = useState<Position>();
   // The side of the tapped word the footnote popup took, when one is open: a
@@ -2439,6 +2445,19 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         handleProofread();
         return true;
       },
+      onMudrecCommandPalette: () => {
+        if (!selection?.text) {
+          eventDispatcher.dispatch('toast', {
+            type: 'info',
+            message: 'Сначала выделите фрагмент текста.',
+            timeout: 2000,
+          });
+          return true;
+        }
+        setMudrecSource('palette');
+        setShowMudrec(true);
+        return true;
+      },
     },
     [selection?.text, selection?.cfi, selection?.popup],
   );
@@ -3073,6 +3092,30 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     })
     .filter((button): button is NonNullable<typeof button> => button !== null);
 
+  const popupButtons = [
+    ...toolButtons,
+    {
+      tooltipText: 'Мудрец',
+      label: 'Мудрец',
+      Icon: MudrecMenuIcon,
+      separatorBefore: toolButtons.length > 0,
+      disabled: !selection?.text,
+      onClick: () => {
+        if (!selection?.text) return;
+        setMudrecSource('menu');
+        setShowMudrec(true);
+      },
+    },
+  ];
+
+  const readingProgress = getBookProgress(bookKey);
+  const mudrecLocation = locationFromReader({
+    cfi: selection?.cfi,
+    page: readingProgress?.page || selection?.page,
+    chapter: readingProgress?.sectionLabel,
+    fraction: readingProgress?.fraction,
+  });
+
   // The lookup popups never deselect (handleDictionary / handleTranslation /
   // handleProofread only flip popup flags), so a genuine selection is still
   // live when one closes — return to its toolbar instead of discarding it
@@ -3106,7 +3149,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         return;
       }
     }
-    if (isTextSelected.current && toolButtons.length > 0) {
+    if (isTextSelected.current && popupButtons.length > 0) {
       handleShowAnnotPopup();
     } else {
       handleDismissPopupAndSelection();
@@ -3129,6 +3172,20 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
 
   return (
     <div ref={containerRef} role='toolbar' tabIndex={-1}>
+      <MudrecSync />
+      {showMudrec && selection?.text && (
+        <MudrecComposer
+          quote={selection.text}
+          range={selection.range}
+          book={{
+            title: bookData.book?.title ?? '',
+            author: bookData.book?.author ?? '',
+          }}
+          location={mudrecLocation}
+          source={mudrecSource}
+          onClose={() => setShowMudrec(false)}
+        />
+      )}
       <PageTurnHint bookKey={bookKey} contentInsets={contentInsets} hint={turnHint} />
       <PositionFollowers
         bookKey={bookKey}
@@ -3207,14 +3264,14 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         // With an empty toolbar, suppress the popup on a plain selection rather
         // than showing an empty bar. Still allow it for editing an existing
         // highlight (options), viewing its notes, or writing a new one.
-        (toolButtons.length > 0 ||
+        (popupButtons.length > 0 ||
           highlightOptionsVisible ||
           annotationNotes.length > 0 ||
           noteEditorInPopup) && (
           <AnnotationPopup
             bookKey={bookKey}
             isVertical={viewSettings.vertical}
-            buttons={toolButtons}
+            buttons={popupButtons}
             notes={annotationNotes}
             onEditNote={handleEditNote}
             noteEditor={

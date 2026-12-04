@@ -1,3 +1,4 @@
+# Форк Readrok: подпись, релизы и деплой upstream на этом репозитории не запускаются.
 # Manual build of the Linux CEF AppImage for a branch, to validate bundler
 # changes before they hit the nightly: same steps as nightly.yml's Linux leg
 # (kept in sync by hand), no version stamp, no R2, no manifest — the AppImage
@@ -12,6 +13,7 @@ permissions:
 
 jobs:
   appimage:
+    if: github.repository == 'readest/readest'
     strategy:
       fail-fast: false
       matrix:

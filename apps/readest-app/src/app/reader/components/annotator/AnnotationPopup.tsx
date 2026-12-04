@@ -24,6 +24,7 @@ interface AnnotationPopupProps {
     onClick: () => void;
     disabled?: boolean;
     visible?: boolean;
+    label?: string;
     /** Drawn with a separator before it, opening a group of tools. */
     separatorBefore?: boolean;
   }>;
@@ -147,6 +148,7 @@ const AnnotationPopup: React.FC<AnnotationPopupProps> = ({
                     showTooltip={!highlightOptionsVisible}
                     tooltipText={button.tooltipText}
                     Icon={button.Icon}
+                    label={button.label}
                     onClick={button.onClick}
                     disabled={button.disabled}
                   />

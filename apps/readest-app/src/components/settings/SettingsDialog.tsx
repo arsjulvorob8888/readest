@@ -11,6 +11,7 @@ import { VscSymbolColor } from 'react-icons/vsc';
 import { PiDotsThreeVerticalBold, PiRobot, PiSpeakerHigh } from 'react-icons/pi';
 import { LiaHandPointerSolid } from 'react-icons/lia';
 import { IoAccessibilityOutline } from 'react-icons/io5';
+import { MdMenuBook } from 'react-icons/md';
 import {
   MdArrowBackIosNew,
   MdArrowForwardIos,
@@ -33,6 +34,7 @@ import LangPanel from './LangPanel';
 import MiscPanel from './MiscPanel';
 import AIPanel from './AIPanel';
 import TTSPanel from './TTSPanel';
+import MudrecSettingsPanel from '@/mudrec/ui/MudrecSettingsPanel';
 import {
   SettingsSubPageBackScope,
   stepBackSettingsSubPage,
@@ -48,7 +50,8 @@ export type SettingsPanelType =
   | 'Language'
   | 'AI'
   | 'Integrations'
-  | 'Custom';
+  | 'Custom'
+  | 'Mudrec';
 export type SettingsPanelPanelProp = {
   bookKey: string;
   onRegisterReset: (resetFn: () => void) => void;
@@ -140,6 +143,11 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
       tab: 'Custom',
       icon: IoAccessibilityOutline,
       label: _('Custom'),
+    },
+    {
+      tab: 'Mudrec',
+      icon: MdMenuBook,
+      label: 'Мудрец',
     },
   ] as TabConfig[];
 
@@ -314,6 +322,7 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
     AI: null,
     Integrations: null,
     Custom: null,
+    Mudrec: null,
   });
 
   const registerResetFunction = (panel: SettingsPanelType, resetFn: () => void) => {
@@ -357,6 +366,7 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
         ai: 'AI',
         integrations: 'Integrations',
         custom: 'Custom',
+        mudrec: 'Mudrec',
       };
       const panelKey = parts[1]?.toLowerCase();
       const targetPanel = panelMap[panelKey || ''];
@@ -629,6 +639,9 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
               bookKey={bookKey}
               onRegisterReset={(fn) => registerResetFunction('Custom', fn)}
             />
+          )}
+          {activePanel === 'Mudrec' && (
+            <MudrecSettingsPanel onRegisterReset={(fn) => registerResetFunction('Mudrec', fn)} />
           )}
         </div>
       </SettingsSubPageBackScope>

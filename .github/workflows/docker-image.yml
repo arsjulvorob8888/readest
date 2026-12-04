@@ -1,3 +1,4 @@
+# Форк Readrok: подпись, релизы и деплой upstream на этом репозитории не запускаются.
 name: Publish Docker image
 
 on:
@@ -18,6 +19,7 @@ permissions:
 
 jobs:
   build:
+    if: github.repository == 'readest/readest'
     permissions:
       contents: read
       packages: write
@@ -88,6 +90,7 @@ jobs:
           retention-days: 1
 
   merge:
+    if: github.repository == 'readest/readest'
     needs: build
     permissions:
       contents: read

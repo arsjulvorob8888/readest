@@ -1,0 +1,9 @@
+{
+  "productName": "Readrok",
+  "build": {
+    "beforeBuildCommand": "pnpm build"
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false
+  }
+}

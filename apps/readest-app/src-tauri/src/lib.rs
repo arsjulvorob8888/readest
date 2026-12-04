@@ -436,8 +436,19 @@ fn compute_updater_disabled(
 }
 
 #[cfg(desktop)]
+fn fork_window_title() -> &'static str {
+    match option_env!("READEST_FORK_BUILD") {
+        Some(_) => "Readrok",
+        None => "Readest",
+    }
+}
+
+#[cfg(desktop)]
 fn updater_disabled() -> bool {
-    let env_disable = std::env::var("READEST_DISABLE_UPDATER").is_ok();
+    // READEST_FORK_BUILD is compile-time: a Readrok build never offers the
+    // official updater, even if the runtime env var is missing.
+    let env_disable = std::env::var("READEST_DISABLE_UPDATER").is_ok()
+        || option_env!("READEST_FORK_BUILD").is_some();
     #[cfg(target_os = "linux")]
     {
         let is_flatpak =
@@ -1016,7 +1027,7 @@ pub fn run() {
             let win_builder = win_builder
                 .decorations(true)
                 .title_bar_style(TitleBarStyle::Overlay)
-                .title("Readest");
+                .title(fork_window_title());
 
             #[cfg(all(not(target_os = "macos"), desktop))]
             let win_builder = {
@@ -1024,7 +1035,7 @@ pub fn run() {
                     .decorations(false)
                     .visible(false)
                     .shadow(undecorated_shadow_is_symmetric())
-                    .title("Readest");
+                    .title(fork_window_title());
 
                 #[cfg(target_os = "windows")]
                 {

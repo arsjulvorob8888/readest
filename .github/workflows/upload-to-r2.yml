@@ -1,3 +1,4 @@
+# Форк Readrok: подпись, релизы и деплой upstream на этом репозитории не запускаются.
 name: Upload Release Assets to R2
 
 on:
@@ -19,6 +20,7 @@ permissions:
 
 jobs:
   upload-to-r2:
+    if: github.repository == 'readest/readest'
     runs-on: ubuntu-latest
     permissions:
       contents: read
