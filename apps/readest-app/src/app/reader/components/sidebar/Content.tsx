@@ -13,6 +13,7 @@ import TOCView from './TOCView';
 import BooknoteView from './BooknoteView';
 import TabNavigation from './TabNavigation';
 import ChatHistoryView from './ChatHistoryView';
+import MudrecPanel from '@/mudrec/ui/MudrecPanel';
 
 const SidebarContent: React.FC<{
   bookDoc: BookDoc;
@@ -123,6 +124,7 @@ const SidebarContent: React.FC<{
               {targetTab === 'bookmarks' && (
                 <BooknoteView type='bookmark' toc={bookDoc.toc ?? []} bookKey={sideBarBookKey} />
               )}
+              {targetTab === 'mudrec' && <MudrecPanel />}
             </div>
           </OverlayScrollbarsComponent>
         )}

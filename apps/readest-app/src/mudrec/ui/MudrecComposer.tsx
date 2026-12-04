@@ -1,0 +1,224 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+
+import './mudrec.css';
+
+import { eventDispatcher } from '@/utils/event';
+import { MUDREC_COMMANDS, type MudrecCommandId } from '../commands';
+import { parseTags } from '../payload';
+import { useMudrecStore } from '../store';
+import type { MudrecBookRef, MudrecLocation, MudrecSelectionInput } from '../types';
+
+export interface MudrecComposerProps {
+  quote: string;
+  range?: Range | null;
+  book: MudrecBookRef;
+  location: MudrecLocation;
+  source: 'menu' | 'palette';
+  onClose: () => void;
+  onSubmit?: (input: MudrecSelectionInput) => Promise<{ ok: boolean; message?: string }>;
+}
+
+const MudrecComposer: React.FC<MudrecComposerProps> = ({
+  quote,
+  range,
+  book,
+  location,
+  source,
+  onClose,
+  onSubmit,
+}) => {
+  const submitStore = useMudrecStore((state) => state.submit);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const [thought, setThought] = useState('');
+  const [tags, setTags] = useState('');
+  const [sending, setSending] = useState(false);
+  const [activeId, setActiveId] = useState<MudrecCommandId | null>(null);
+  const thoughtRef = useRef(thought);
+  const tagsRef = useRef(tags);
+  thoughtRef.current = thought;
+  tagsRef.current = tags;
+
+  const send = async (command: MudrecCommandId) => {
+    if (sending) return;
+    setSending(true);
+    const input: MudrecSelectionInput = {
+      command,
+      quote,
+      thought: thoughtRef.current,
+      tags: parseTags(tagsRef.current),
+      book,
+      location,
+    };
+    try {
+      const result = await (onSubmit ?? submitStore)(input);
+      if (result.message) {
+        eventDispatcher.dispatch('toast', {
+          type: 'warning',
+          message: result.message,
+          timeout: 4000,
+        });
+      }
+      onClose();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  useEffect(() => {
+    dialogRef.current?.focus();
+    const styleText = `
+      ::selection, ::-moz-selection { background: rgba(255, 208, 80, 0.78) !important; color: #2c2418 !important; }
+      ::highlight(mudrec) { background-color: rgba(255, 208, 80, 0.72); color: #2c2418; }
+    `;
+    const marks: HTMLStyleElement[] = [];
+    const paint = (root: Document | ShadowRoot | null | undefined) => {
+      if (!root) return;
+      const owner = root instanceof Document ? root : root.ownerDocument;
+      if (!owner || root.querySelector('style[data-mudrec-selection]')) return;
+      const style = owner.createElement('style');
+      style.setAttribute('data-mudrec-selection', '');
+      style.textContent = styleText;
+      const parent =
+        root instanceof Document ? root.head || root.documentElement || root.body : root;
+      parent?.appendChild(style);
+      marks.push(style);
+      root.querySelectorAll('*').forEach((node) => {
+        if (node.shadowRoot) paint(node.shadowRoot);
+      });
+    };
+    const markSelection = (doc: Document, live: Range) => {
+      const view = doc.defaultView as
+        | (Window & {
+            Highlight?: new (...ranges: Range[]) => unknown;
+            CSS?: { highlights?: { set: (name: string, highlight: unknown) => void } };
+          })
+        | null;
+      if (!view?.Highlight || !view.CSS?.highlights || live.collapsed) return;
+      const root = live.startContainer.getRootNode();
+      if (root instanceof ShadowRoot) paint(root);
+      view.CSS.highlights.set('mudrec', new view.Highlight(live));
+    };
+    paint(document);
+    for (const frame of document.querySelectorAll('iframe')) {
+      try {
+        paint(frame.contentDocument);
+      } catch {
+        // Чужой фрейм не красим.
+      }
+    }
+    const owner = range?.startContainer.ownerDocument;
+    if (range && owner) {
+      try {
+        paint(owner);
+        markSelection(owner, range);
+      } catch {
+        // Выделение уже снято.
+      }
+    }
+    return () => {
+      for (const style of marks) style.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const typing =
+        !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!/^[1-8]$/.test(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const command = MUDREC_COMMANDS[Number(event.key) - 1];
+      if (command) void send(command.id);
+    };
+    const onIframe = (event: CustomEvent) => {
+      const key = (event.detail as { event?: KeyboardEvent } | undefined)?.event?.key;
+      if (key === 'Escape') {
+        onClose();
+        return true;
+      }
+      if (key && /^[1-8]$/.test(key)) {
+        const command = MUDREC_COMMANDS[Number(key) - 1];
+        if (command) void send(command.id);
+        return true;
+      }
+      return false;
+    };
+    window.addEventListener('keydown', onKey, true);
+    eventDispatcher.onSync('iframe-shortcut-keydown', onIframe);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      eventDispatcher.offSync('iframe-shortcut-keydown', onIframe);
+    };
+    // send читает актуальные thought/tags через ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onClose, sending]);
+
+  return (
+    <div
+      ref={dialogRef}
+      role='dialog'
+      aria-modal='false'
+      aria-label='Мудрец'
+      tabIndex={-1}
+      data-testid='mudrec-composer'
+      data-source={source}
+      className='mudrec-menu fixed end-6 top-24 z-[80] flex max-h-[min(640px,calc(100vh-8rem))] flex-col overflow-hidden outline-none'
+    >
+      <h2 className='mudrec-kicker'>Мудрец</h2>
+      <p className='mudrec-hint'>
+        {source === 'palette' ? 'Палитра · Ctrl+Shift+K' : 'По выделению'}
+      </p>
+      <div className='min-h-0 overflow-y-auto'>
+        {MUDREC_COMMANDS.map((command) => (
+          <button
+            key={command.id}
+            type='button'
+            data-testid='mudrec-command'
+            data-command-id={command.id}
+            data-active={activeId === command.id ? 'true' : 'false'}
+            disabled={sending}
+            className='mudrec-cmd'
+            onMouseEnter={() => setActiveId(command.id)}
+            onFocus={() => setActiveId(command.id)}
+            onClick={() => void send(command.id)}
+          >
+            {command.label}
+          </button>
+        ))}
+        <div className='mudrec-fields'>
+          <textarea
+            value={thought}
+            onChange={(event) => setThought(event.target.value)}
+            rows={2}
+            className='mudrec-field'
+            placeholder='Моя мысль, если есть'
+            aria-label='Моя мысль'
+          />
+          <input
+            value={tags}
+            onChange={(event) => setTags(event.target.value)}
+            className='mudrec-field'
+            placeholder='Теги через запятую'
+            aria-label='Теги'
+          />
+        </div>
+        <p className='mudrec-hint'>Цифры 1–8 выбирают команду</p>
+        <button type='button' aria-label='Закрыть' className='mudrec-close' onClick={onClose}>
+          Закрыть
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default MudrecComposer;

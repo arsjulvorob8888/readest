@@ -155,6 +155,12 @@ const DEFAULT_SHORTCUTS = {
     description: _('Proofread Selection'),
     section: 'Selection',
   },
+  onMudrecCommandPalette: {
+    // Не пересекается с Shift+A (автоскролл) и с Ctrl+Shift+P (палитра команд).
+    keys: ['ctrl+shift+k', 'cmd+shift+k'],
+    description: _('Палитра «Мудрец»'),
+    section: 'Selection',
+  },
   onAdjustTextSelection: {
     // Standard desktop shortcuts for refining an active selection (#4728):
     // Shift+←/→ by character, Ctrl/Alt(Option)+Shift+←/→ by word. Only act while

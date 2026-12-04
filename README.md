@@ -2,7 +2,8 @@
   <a href="https://readest.com?utm_source=github&utm_medium=referral&utm_campaign=readme" target="_blank">
     <img src="https://github.com/readest/readest/blob/main/apps/readest-app/src-tauri/icons/icon.png?raw=true" alt="Readest Logo" width="20%" />
   </a>
-  <h1>Readest</h1>
+  <h1>Readrok</h1>
+  <p>Форк <a href="https://github.com/readest/readest">Readest</a>. Лицензия AGPL-3.0 сохранена.</p>
   <br>
 
 [Readest][link-website] is an open-source ebook reader designed for immersive and deep reading experiences. Built as a modern rewrite of [Foliate](https://github.com/johnfactotum/foliate), it leverages [Next.js 16](https://github.com/vercel/next.js) and [Tauri v2](https://github.com/tauri-apps/tauri) to deliver a smooth, cross-platform experience across macOS, Windows, Linux, Android, iOS, and the Web.
@@ -41,6 +42,14 @@
     <img src="./data/screenshots/landing_all_platforms.png" alt="Readest Banner" width="100%" />
   </a>
 </div>
+
+## Readrok
+
+Readrok — личное имя этой сборки. Это форк [Readest](https://github.com/readest/readest) под [GNU AGPL-3.0](LICENSE): программу можно читать, менять и распространять на тех же условиях, в том числе если она работает по сети.
+
+К чтению добавлен наставник **«Мудрец»**. В меню выделения есть пункт «Мудрец» с восемью командами (в дневник, разбор, спор с автором, стальной человек, журнал ошибок мышления, практика на 7 дней, связь с прошлой мыслью, простыми словами). Та же палитра открывается по `Ctrl+Shift+K` (`Cmd+Shift+K` на macOS): цифры 1–8 выбирают команду, перед отправкой можно дописать мысль и теги. Запрос уходит на локальное реле (`http://127.0.0.1:8765`, адрес меняется в настройках). Ключей и токенов в читалке нет. Если реле молчит, запрос остаётся в очереди на устройстве. Ответы видны в боковой панели «Мудрец». Контракт реле: [docs/putin-relay-api.md](docs/putin-relay-api.md). Мок для проверки: `node apps/readest-app/scripts/mudrec-mock-relay.mjs`.
+
+Сборку Windows x64 (неподписанные `.exe` и `.msi`) кладёт GitHub Actions, workflow **Readrok**: вручную или по тегу `v*`. Готовый файл — во вкладке Actions у соответствующего запуска, артефакт `readrok-windows-x64`. В этой сборке автообновление и телеметрия официального Readest выключены, чтобы форк не подменился программой с readest.com.
 
 ## Features
 

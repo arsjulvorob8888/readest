@@ -6,6 +6,8 @@ interface AnnotationToolButtonProps {
   tooltipText: string;
   disabled?: boolean;
   Icon: React.ElementType;
+  /** Текст вместо значка — пункт «Мудрец» в меню выделения. */
+  label?: string;
   onClick: () => void;
 }
 
@@ -14,6 +16,7 @@ const AnnotationToolButton: React.FC<AnnotationToolButtonProps> = ({
   tooltipText,
   disabled,
   Icon,
+  label,
   onClick,
 }) => {
   const [buttonClicked, setButtonClicked] = useState(false);
@@ -30,14 +33,15 @@ const AnnotationToolButton: React.FC<AnnotationToolButtonProps> = ({
         onClick={handleClick}
         aria-label={tooltipText}
         className={clsx(
-          'flex h-8 min-h-8 w-8 items-center justify-center p-0',
+          'flex h-8 min-h-8 items-center justify-center',
+          label ? 'w-auto min-w-8 px-2' : 'w-8 p-0',
           disabled
             ? 'cursor-not-allowed opacity-50'
             : 'not-eink:hover:bg-base-200 eink:hover:border rounded-md',
         )}
         disabled={disabled}
       >
-        <Icon />
+        {label ? <span className='text-xs font-semibold'>{label}</span> : <Icon />}
       </button>
     </div>
   );

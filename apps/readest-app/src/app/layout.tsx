@@ -11,7 +11,8 @@ const url = 'https://web.readest.com/';
 // What search results show for web.readest.com, so it names what people search
 // for. The installed apps set their own window titles, and the reader replaces
 // this with the book's title.
-const title = 'Readest Web — Free Online EPUB Reader';
+const forkBuild = process.env['NEXT_PUBLIC_FORK_BUILD'] === '1';
+const title = forkBuild ? 'Readrok — форк Readest' : 'Readest Web — Free Online EPUB Reader';
 const description =
   'Read EPUB, PDF and other ebooks in your browser with Readest: free, no install, ' +
   'with highlights, notes and read aloud. Syncs with the Readest apps.';

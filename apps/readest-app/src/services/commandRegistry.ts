@@ -6,7 +6,7 @@ import { LiaHandPointerSolid } from 'react-icons/lia';
 import { IoAccessibilityOutline } from 'react-icons/io5';
 import { PiRobot, PiSpeakerHigh, PiSun, PiMoon } from 'react-icons/pi';
 import { TbSunMoon } from 'react-icons/tb';
-import { MdRefresh } from 'react-icons/md';
+import { MdMenuBook, MdRefresh } from 'react-icons/md';
 import { IconType } from 'react-icons';
 import { stubTranslation as _ } from '@/utils/misc';
 
@@ -156,6 +156,7 @@ const panelIcons: Record<SettingsPanelType, IconType> = {
   AI: PiRobot,
   Integrations: RiShareLine,
   Custom: IoAccessibilityOutline,
+  Mudrec: MdMenuBook,
 };
 
 // font panel items
@@ -879,6 +880,19 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
   for (const def of customPanelItems) {
     items.push(createSettingsItem(def, 'Custom'));
   }
+
+  items.push(
+    createSettingsItem(
+      {
+        id: 'settings.mudrec.relayUrl',
+        labelKey: 'Адрес реле «Мудрец»',
+        keywords: ['мудрец', 'mudrec', 'relay', 'реле', 'readrok'],
+        section: 'Мудрец',
+      },
+      'Mudrec',
+      'Мудрец',
+    ),
+  );
 
   // add action items
   const getThemeIcon = (): IconType => {

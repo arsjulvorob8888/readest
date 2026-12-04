@@ -29,6 +29,7 @@ vi.mock('react-icons/tb', () => ({
 }));
 vi.mock('react-icons/md', () => ({
   MdRefresh: () => null,
+  MdMenuBook: () => null,
 }));
 vi.mock('react-icons', () => ({
   IconType: undefined,

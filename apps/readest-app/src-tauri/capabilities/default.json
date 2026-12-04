@@ -109,6 +109,15 @@
           "url": "https://translate.googleapis.com"
         },
         {
+          "url": "http://127.0.0.1:8765"
+        },
+        {
+          "url": "http://127.0.0.1:*"
+        },
+        {
+          "url": "http://localhost:*"
+        },
+        {
           "url": "http://*:*"
         },
         {

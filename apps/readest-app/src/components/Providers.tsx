@@ -67,6 +67,11 @@ const finalizeTelemetryDecision = ({
   isNewUser: boolean;
   onShowPrompt: () => void;
 }) => {
+  if (process.env['NEXT_PUBLIC_FORK_BUILD'] === '1') {
+    optOutTelemetry();
+    settings.telemetryEnabled = false;
+    return;
+  }
   const existing = getTelemetryDecision();
   if (existing === 'pending') {
     onShowPrompt();

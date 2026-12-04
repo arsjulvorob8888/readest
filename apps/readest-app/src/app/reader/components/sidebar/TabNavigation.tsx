@@ -4,6 +4,7 @@ import { MdBookmarkBorder } from 'react-icons/md';
 import { IoIosList } from 'react-icons/io';
 import { PiNotePencil } from 'react-icons/pi';
 import { LuMessageSquare } from 'react-icons/lu';
+import { MdMenuBook } from 'react-icons/md';
 
 import { useEnv } from '@/context/EnvContext';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -27,7 +28,7 @@ const TabNavigation: React.FC<{
   const isMobile = forceMobileLayout || window.innerWidth < 640 || window.innerHeight < 640;
   // The footer bar's desktop layout (`sm:h-[52px]`) depends on width alone.
   const besideDesktopFooter = !forceMobileLayout && window.innerWidth >= 640;
-  const tabs = ['toc', 'annotations', 'bookmarks', ...(aiEnabled ? ['history'] : [])];
+  const tabs = ['toc', 'annotations', 'bookmarks', 'mudrec', ...(aiEnabled ? ['history'] : [])];
 
   const getTabLabel = (tab: string) => {
     switch (tab) {
@@ -39,6 +40,8 @@ const TabNavigation: React.FC<{
         return _('Bookmark');
       case 'history':
         return _('Chat');
+      case 'mudrec':
+        return 'Мудрец';
       default:
         return '';
     }
@@ -88,6 +91,8 @@ const TabNavigation: React.FC<{
               <PiNotePencil className='mx-auto' />
             ) : tab === 'bookmarks' ? (
               <MdBookmarkBorder className='mx-auto' />
+            ) : tab === 'mudrec' ? (
+              <MdMenuBook className='mx-auto' />
             ) : (
               <LuMessageSquare className='mx-auto' />
             )}
