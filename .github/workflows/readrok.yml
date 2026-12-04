@@ -5,7 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
   push:
-    branches: [main]
+    # Ветка фичи нужна, чтобы сборка стартовала до влития: workflow_dispatch
+    # с этой ветки недоступен, пока файл не лежит в main.
+    branches: [main, cursor/mudrec-reading-mentor-c18f]
 
 permissions:
   contents: read
@@ -38,7 +40,7 @@ jobs:
 
   windows:
     name: Windows x64 без подписи
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/cursor/mudrec-reading-mentor-c18f'))
     runs-on: windows-latest
     permissions:
       contents: write
