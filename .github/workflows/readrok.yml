@@ -67,6 +67,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Vendor
         run: pnpm --filter @readest/readest-app setup-vendors
+      - name: Длинные пути git
+        shell: pwsh
+        run: git config --global core.longpaths true
       - name: Реле прописано в CSP
         shell: bash
         run: |
