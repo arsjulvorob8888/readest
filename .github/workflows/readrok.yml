@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
   push:
-    tags: ['v*']
+    branches: [main]
 
 permissions:
   contents: read
@@ -13,7 +13,7 @@ permissions:
 jobs:
   check:
     name: lint, tsc и тесты
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,8 +38,10 @@ jobs:
 
   windows:
     name: Windows x64 без подписи
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: windows-latest
+    permissions:
+      contents: write
     env:
       READEST_FORK_BUILD: '1'
       READEST_DISABLE_UPDATER: '1'
@@ -63,14 +65,48 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Vendor
         run: pnpm --filter @readest/readest-app setup-vendors
+      - name: Реле прописано в CSP
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q 'http://127.0.0.1:8765' apps/readest-app/src-tauri/tauri.conf.json
+          grep -q 'http://127.0.0.1:8765' apps/readest-app/src-tauri/capabilities/default.json
+          grep -q 'http://127.0.0.1:8765' apps/readest-app/src/mudrec/messages.ts
       - name: Неподписанный установщик
         working-directory: apps/readest-app
-        run: pnpm tauri build --config src-tauri/tauri.readrok.json --target x86_64-pc-windows-msvc --bundles nsis,msi
-      - name: Артефакты .exe и .msi
+        run: pnpm tauri build --config src-tauri/tauri.readrok.json --target x86_64-pc-windows-msvc --bundles nsis
+      - name: Артефакт установщика
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: readrok-windows-x64
           if-no-files-found: error
           path: |
             **/bundle/nsis/*.exe
-            **/bundle/msi/*.msi
+      - name: Релиз Readrok
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          installer=$(find . -path '*/bundle/nsis/*.exe' | head -n 1)
+          test -n "$installer"
+          echo "installer=$installer"
+          ls -lh "$installer"
+          notes=$(mktemp)
+          cat > "$notes" <<EOF
+          Неподписанный установщик Readrok для Windows 10/11 x64.
+
+          Это форк Readest под AGPL-3.0. Автообновление и телеметрия официального Readest в этой сборке выключены. Читалка ходит за командами «Мудрец» на http://127.0.0.1:8765.
+
+          Коммит: ${GITHUB_SHA}
+          EOF
+          if gh release view readrok-v0.1.0 >/dev/null 2>&1; then
+            gh release upload readrok-v0.1.0 "$installer" --clobber
+            gh release edit readrok-v0.1.0 --title "Readrok" --notes-file "$notes" --target "$GITHUB_SHA"
+          else
+            gh release create readrok-v0.1.0 "$installer" \
+              --target "$GITHUB_SHA" \
+              --title "Readrok" \
+              --notes-file "$notes"
+          fi
+          gh release view readrok-v0.1.0 --json url,tagName,assets

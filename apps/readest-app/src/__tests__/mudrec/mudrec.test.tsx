@@ -7,7 +7,11 @@ import { RELAY_DOWN_MESSAGE, STATUS_LABEL } from '@/mudrec/messages';
 import { SafeMarkdown } from '@/mudrec/markdown';
 import { buildRequest, parseTags } from '@/mudrec/payload';
 import { applyAnswers, enqueueAndSend, retryQueued } from '@/mudrec/queue';
-import { normalizeRelayUrl } from '@/mudrec/relayUrl';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { normalizeRelayUrl, relayEndpoint } from '@/mudrec/relayUrl';
+import { DEFAULT_RELAY_URL } from '@/mudrec/messages';
 import type { MudrecEntry, MudrecSelectionInput } from '@/mudrec/types';
 import MudrecComposer from '@/mudrec/ui/MudrecComposer';
 import { MudrecEntryList } from '@/mudrec/ui/MudrecEntryList';
@@ -59,6 +63,16 @@ describe('формат запроса к реле', () => {
     expect(parseTags(' один, два, один ; три ')).toEqual(['один', 'два', 'три']);
     expect(() => normalizeRelayUrl('http://user:secret@127.0.0.1:8765')).toThrow(/токен/);
     expect(normalizeRelayUrl('http://127.0.0.1:8765/')).toBe('http://127.0.0.1:8765');
+    expect(DEFAULT_RELAY_URL).toBe('http://127.0.0.1:8765');
+    expect(relayEndpoint(DEFAULT_RELAY_URL, '/command')).toBe('http://127.0.0.1:8765/command');
+  });
+
+  it('CSP и capability Tauri пускают реле на 127.0.0.1:8765', () => {
+    const root = resolve(__dirname, '../../../src-tauri');
+    const conf = readFileSync(resolve(root, 'tauri.conf.json'), 'utf8');
+    const caps = readFileSync(resolve(root, 'capabilities/default.json'), 'utf8');
+    expect(conf).toContain('http://127.0.0.1:8765');
+    expect(caps).toContain('http://127.0.0.1:8765');
   });
 
   it('POST не несёт заголовков с ключом', async () => {
