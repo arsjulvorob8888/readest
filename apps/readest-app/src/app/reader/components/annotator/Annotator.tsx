@@ -3098,7 +3098,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       tooltipText: 'Мудрец',
       label: 'Мудрец',
       Icon: MudrecMenuIcon,
-      separatorBefore: toolButtons.length > 0,
+      separatorBefore: false,
       disabled: !selection?.text,
       onClick: () => {
         if (!selection?.text) return;
