@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Readest",
+  "productName": "Readrok",
   "mainBinaryName": "readest",
   "identifier": "com.bilingify.readest",
   "version": "../package.json",
@@ -42,6 +42,8 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Arseny (arsjulvorob8888)",
+    "copyright": "Copyright © Arseny (arsjulvorob8888). Readest © Bilingify LLC, AGPL-3.0.",
     "targets": "all",
     "category": "Productivity",
     "icon": [
@@ -192,7 +194,7 @@
         "rank": "Owner"
       }
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": false
   },
   "plugins": {
     "fs": {

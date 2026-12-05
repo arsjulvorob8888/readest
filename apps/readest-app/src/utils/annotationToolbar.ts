@@ -166,3 +166,73 @@ export const getToolbarGrid = (count: number, maxWidth: number) => {
   const rows = Math.max(1, Math.ceil(count / perRow));
   return { rows, columns: Math.ceil(count / rows) };
 };
+
+// The «Мудрец» text button: text-xs semibold «Мудрец» is 48px on Inter, plus
+// px-2 (16px). Four extra pixels absorb subpixel rounding so the word is not
+// clipped when the popup is sized to this slot.
+export const MUDREC_LABEL_BUTTON = 68;
+
+export interface SelectionToolbarLayout {
+  width: number;
+  height: number;
+  rows: number;
+  columns: number;
+  showMudrecLabel: boolean;
+}
+
+// The selection toolbar appends «Мудрец» after the icon tools. Icon slots are
+// 32px and do not shrink, and the bar used to be sized only for those icons,
+// so the label was cut off by a hidden horizontal scroll («Муд») and, once the
+// tools wrapped, the extra button landed on the color swatches.
+export const getSelectionToolbarLayout = ({
+  toolCount,
+  separatorCount,
+  separatorSize,
+  maxPopupWidth,
+  windowMaxWidth,
+  toolPitch,
+  rowHeight,
+  highlightMinWidth,
+  allowLabel,
+}: {
+  toolCount: number;
+  separatorCount: number;
+  separatorSize: number;
+  maxPopupWidth: number;
+  windowMaxWidth: number;
+  toolPitch: number;
+  rowHeight: number;
+  highlightMinWidth: number;
+  allowLabel: boolean;
+}): SelectionToolbarLayout => {
+  const sizeFor = (count: number) => {
+    const grid = getToolbarGrid(count, maxPopupWidth);
+    const separators = grid.rows > 1 ? 0 : separatorCount * separatorSize;
+    const width = Math.min(
+      Math.max(Math.max(grid.columns, 1) * toolPitch + separators, highlightMinWidth),
+      Math.min(maxPopupWidth, windowMaxWidth),
+    );
+    return { ...grid, width };
+  };
+  const iconsOnly = sizeFor(toolCount);
+  const withLabel = Math.max(iconsOnly.width + MUDREC_LABEL_BUTTON, highlightMinWidth);
+  // One row has room to grow up to the window, so the word stays intact and
+  // the icon buttons keep the spacing they already had.
+  if (allowLabel && iconsOnly.rows === 1 && withLabel <= windowMaxWidth) {
+    return {
+      width: withLabel,
+      height: rowHeight,
+      rows: 1,
+      columns: toolCount + 1,
+      showMudrecLabel: true,
+    };
+  }
+  const withIcon = sizeFor(toolCount + 1);
+  return {
+    width: withIcon.width,
+    height: rowHeight * withIcon.rows,
+    rows: withIcon.rows,
+    columns: withIcon.columns,
+    showMudrecLabel: false,
+  };
+};

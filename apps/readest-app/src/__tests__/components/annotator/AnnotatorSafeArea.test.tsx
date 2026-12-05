@@ -261,8 +261,10 @@ test('places the selection toolbar inside the safe area off the Duo', () => {
 // #8013: on a phone, the tools past the ninth scrolled out of sight with no
 // scrollbar. They take a second row, and the toolbar is placed at that height.
 test.each([
-  [8, { width: 300, height: 44, columns: undefined }],
-  [10, { width: 220, height: 88, columns: 5 }],
+  // Eight icons stay on one row; «Мудрец» is added as a label past the 300px cap.
+  [8, { width: 300 + 68, height: 44, columns: undefined }],
+  // Ten icons already wrap, so «Мудрец» takes an icon slot: 11 tools, 6 per row.
+  [10, { width: 6 * 44, height: 88, columns: 6 }],
 ])('sizes a toolbar of %i tools to rows that fit', (count, size) => {
   h.viewSettings.annotationToolbarItems = [
     'copy',
@@ -304,7 +306,11 @@ test.each([
 // A separator takes a 12px slot of its own on a one-row toolbar, so the tools
 // keep their spacing; wrapped rows draw it on the grid line and need no room.
 test.each([
-  [['copy', 'separator', 'search', 'dictionary'], 'Search', { width: 3 * 44 + 12, height: 44 }],
+  [
+    ['copy', 'separator', 'search', 'dictionary'],
+    'Search',
+    { width: 3 * 44 + 12 + 68, height: 44 },
+  ],
   [
     [
       'copy',
@@ -320,7 +326,7 @@ test.each([
       'quotecard',
     ],
     'Dictionary',
-    { width: 220, height: 88, columns: 5 },
+    { width: 6 * 44, height: 88, columns: 6 },
   ],
 ])('sizes a toolbar with a separator: %j', (items, groupStart, size) => {
   h.viewSettings.annotationToolbarItems = items;

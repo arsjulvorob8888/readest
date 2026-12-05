@@ -75,6 +75,12 @@ const nextConfig = {
   },
   // Configure assetPrefix or else the server won't properly resolve your assets.
   assetPrefix: '',
+  // This checkout is the Readrok fork. Next inlines the flag into the desktop
+  // bundle so cloud auth stays off even if a local build forgets `.env.tauri`.
+  // Set NEXT_PUBLIC_FORK_BUILD=0 to build the upstream cloud client.
+  env: {
+    NEXT_PUBLIC_FORK_BUILD: process.env.NEXT_PUBLIC_FORK_BUILD || '1',
+  },
   reactStrictMode: true,
   serverExternalPackages: ['isows'],
   allowedDevOrigins: ['192.168.2.120'],

@@ -85,7 +85,7 @@ import { canShareText, shareSelectedText } from '@/utils/share';
 import {
   getToolbarToolTypes,
   getToolbarGroupStarts,
-  getToolbarGrid,
+  getSelectionToolbarLayout,
   shouldShowHighlightOptions,
   supportsProofread,
 } from '@/utils/annotationToolbar';
@@ -429,10 +429,14 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     canShare,
     isSystemDictionarySupported(),
   );
-  const highlightOptionsGap = toolbarToolTypes.length <= 4 ? 4 : 8;
+  // «Мудрец» is always on the bar, so the color row's compact threshold has
+  // to count it too: four icon tools plus the label is five buttons.
+  const renderedButtonCount = toolbarToolTypes.length + 1;
+  const compactToolbar = renderedButtonCount <= 4;
+  const highlightOptionsGap = compactToolbar ? 4 : 8;
   // Three 30px styles, a four- or five-color pill (100px or 122px), and three gaps;
   // the global toggle adds a 30px button and a gap. Keep in sync with HighlightOptions.
-  const colorStripMinWidth = toolbarToolTypes.length <= 4 ? 100 : 122;
+  const colorStripMinWidth = compactToolbar ? 100 : 122;
   const highlightOptionsMinWidth = useResponsiveSize(
     90 +
       colorStripMinWidth +
@@ -441,24 +445,22 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   );
   const highlightOptionsAvailable = shouldShowHighlightOptions(toolbarToolTypes, selection ?? null);
   const showsNotes = annotationNotes.length > 0 || !!noteEditorTarget;
-  // The tools that don't fit wrap onto more rows (#8013).
-  const toolbarGrid = showsNotes
-    ? { rows: 1, columns: 0 }
-    : getToolbarGrid(toolbarToolTypes.length, annotPopupMaxWidth);
-  // One row gives each separator a slot of its own; wrapped rows draw it on
-  // the grid line between two tools.
-  const toolbarSeparatorsWidth =
-    toolbarGrid.rows > 1 ? 0 : toolbarGroupStarts.size * annotPopupSeparatorSize;
-  const annotPopupWidth = showsNotes
-    ? annotPopupMaxWidth
-    : Math.min(
-        Math.max(
-          Math.max(toolbarGrid.columns, 1) * annotPopupToolSize + toolbarSeparatorsWidth,
-          highlightOptionsAvailable ? highlightOptionsMinWidth : 0,
-        ),
-        annotPopupMaxWidth,
-      );
-  const annotPopupHeight = useResponsiveSize(44) * toolbarGrid.rows;
+  const annotPopupRowHeight = useResponsiveSize(44);
+  // The tools that don't fit wrap onto more rows (#8013). «Мудрец» is part of
+  // that count: a one-row bar grows to fit the word, a tight bar uses the icon.
+  const toolbarLayout = getSelectionToolbarLayout({
+    toolCount: toolbarToolTypes.length,
+    separatorCount: toolbarGroupStarts.size,
+    separatorSize: annotPopupSeparatorSize,
+    maxPopupWidth: annotPopupMaxWidth,
+    windowMaxWidth: maxWidth,
+    toolPitch: annotPopupToolSize,
+    rowHeight: annotPopupRowHeight,
+    highlightMinWidth: highlightOptionsAvailable ? highlightOptionsMinWidth : 0,
+    allowLabel: !viewSettings.vertical && !showsNotes,
+  });
+  const annotPopupWidth = showsNotes ? annotPopupMaxWidth : toolbarLayout.width;
+  const annotPopupHeight = showsNotes ? annotPopupRowHeight : toolbarLayout.height;
   // The style/color strip that rides on the toolbar's far side, with its gap.
   const highlightOptionsBlock = useResponsiveSize(28 + 16);
   // Set while the toolbar shares its side with the footnote popup because the
@@ -3096,7 +3098,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     ...toolButtons,
     {
       tooltipText: 'Мудрец',
-      label: 'Мудрец',
+      label: toolbarLayout.showMudrecLabel ? 'Мудрец' : undefined,
       Icon: MudrecMenuIcon,
       separatorBefore: false,
       disabled: !selection?.text,
@@ -3286,7 +3288,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
             selectedColor={selectedColor}
             popupWidth={annotPopupWidth}
             popupHeight={annotPopupHeight}
-            toolbarColumns={toolbarGrid.rows > 1 ? toolbarGrid.columns : undefined}
+            toolbarColumns={
+              showsNotes || toolbarLayout.rows <= 1 ? undefined : toolbarLayout.columns
+            }
             globalToggleAvailable={globalToggleAvailable}
             globalToggleActive={globalToggleActive}
             onToggleGlobal={handleToggleGlobal}

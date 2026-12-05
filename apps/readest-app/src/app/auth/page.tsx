@@ -22,6 +22,7 @@ import { start, cancel, onUrl, onInvalidUrl } from '@fabianlars/tauri-plugin-oau
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { invoke } from '@tauri-apps/api/core';
 import { handleAuthCallback, parseOAuthCallbackUrl } from '@/helpers/auth';
+import { isReadrokFork } from '@/utils/fork';
 import { getUserProfilePlan } from '@/utils/access';
 import { getHorizontalInsetStyle } from '@/utils/insets';
 import { checkSignInDeviceLimit, hasDeviceLimit, signOutSyncDevice } from '@/libs/syncDevices';
@@ -319,6 +320,12 @@ export default function AuthPage() {
   };
 
   useEffect(() => {
+    if (!isReadrokFork()) return;
+    router.replace('/library');
+  }, [router]);
+
+  useEffect(() => {
+    if (isReadrokFork()) return;
     if (!isTauriAppPlatform()) return;
     if (isOAuthServerRunning.current) return;
     isOAuthServerRunning.current = true;
@@ -382,6 +389,7 @@ export default function AuthPage() {
   };
 
   useEffect(() => {
+    if (isReadrokFork()) return;
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!session?.access_token || !session.user) {
         endSignIn();
@@ -416,7 +424,7 @@ export default function AuthPage() {
     setIsMounted(true);
   }, []);
 
-  if (!isMounted) {
+  if (!isMounted || isReadrokFork()) {
     return null;
   }
 

@@ -4,6 +4,7 @@ import {
 } from '@/services/bookshelves/persistence';
 import { useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { isReadrokFork } from '@/utils/fork';
 import { useEnv } from '@/context/EnvContext';
 import { useCustomDictionaryStore, findDictionaryByContentId } from '@/store/customDictionaryStore';
 import {
@@ -681,10 +682,11 @@ export const useReplicaPull = ({
   // change (Supabase TOKEN_REFRESHED reissues the user object on
   // foreground / refresh) doesn't tear down the boot-pull effect.
   useEffect(() => {
-    hasCurrentUser = !!user;
+    hasCurrentUser = isReadrokFork() ? false : !!user;
   }, [user]);
 
   useEffect(() => {
+    if (isReadrokFork()) return;
     if (!appService) return;
     if (!user) return;
 

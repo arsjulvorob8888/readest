@@ -10,6 +10,7 @@ import {
 import { isWebAppPlatform } from '@/services/environment';
 import { getDailyUsage } from '@/services/translators/dailyUsage';
 import { getRuntimeConfig } from '@/services/runtimeConfig';
+import { isReadrokFork } from '@/utils/fork';
 
 interface Token {
   plan: UserPlan;
@@ -300,6 +301,7 @@ export const getDailyTranslationPlanData = (token: string) => {
 };
 
 export const getAccessToken = async (): Promise<string | null> => {
+  if (isReadrokFork()) return null;
   // In browser context there might be two instances of supabase one in the app route
   // and the other in the pages route, and they might have different sessions
   // making the access token invalid for API calls. In that case we should use localStorage.
@@ -317,9 +319,11 @@ export const getAccessToken = async (): Promise<string | null> => {
  * outages, while {@link getAccessToken} returns null once the session expires
  * and can't refresh (#7827). It may be expired, so never send it to a server.
  */
-export const getSignedInToken = (): string | null => localStorage.getItem('token');
+export const getSignedInToken = (): string | null =>
+  isReadrokFork() ? null : localStorage.getItem('token');
 
 export const getUserID = async (): Promise<string | null> => {
+  if (isReadrokFork()) return null;
   if (isWebAppPlatform()) {
     const user = localStorage.getItem('user') ?? '{}';
     return JSON.parse(user).id ?? null;

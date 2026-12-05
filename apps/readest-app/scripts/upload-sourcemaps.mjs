@@ -31,7 +31,7 @@ const staticDir = path.join(appDir, 'out', '_next', 'static');
 // `.env` (mirrors how build.rs resolves SENTRY_DSN).
 const readEnv = (key) => {
   if (process.env[key]) return process.env[key];
-  for (const file of ['.env.local', '.env']) {
+  for (const file of ['.env.local', '.env', '.env.tauri']) {
     const p = path.join(appDir, file);
     if (!existsSync(p)) continue;
     for (const line of readFileSync(p, 'utf8').split('\n')) {
@@ -79,8 +79,13 @@ const main = () => {
   }
 
   const authToken = readEnv('SENTRY_AUTH_TOKEN');
+  const forkBuild =
+    process.env.NEXT_PUBLIC_FORK_BUILD === '1' ||
+    process.env.READEST_FORK_BUILD === '1' ||
+    readEnv('NEXT_PUBLIC_FORK_BUILD') === '1' ||
+    readEnv('READEST_FORK_BUILD') === '1';
 
-  if (authToken) {
+  if (authToken && !forkBuild) {
     const org = readEnv('SENTRY_ORG') || 'readest';
     const project = readEnv('SENTRY_PROJECT') || 'readest';
     const require = createRequire(import.meta.url);
@@ -113,6 +118,8 @@ const main = () => {
       // Never fail the build over crash-reporting plumbing.
       console.warn('Sentry: source map upload failed, continuing build:', err?.message ?? err);
     }
+  } else if (forkBuild) {
+    console.log('Readrok: skipping Sentry source map upload.');
   } else {
     console.log('Sentry: SENTRY_AUTH_TOKEN unset, skipping source map upload.');
   }

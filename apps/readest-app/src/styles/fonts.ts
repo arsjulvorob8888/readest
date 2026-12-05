@@ -1,4 +1,5 @@
 import environmentConfig, { isTauriAppPlatform } from '@/services/environment';
+import { isReadrokFork } from '@/utils/fork';
 import { getRuntimeConfig } from '@/services/runtimeConfig';
 import { isCJKEnv } from '@/utils/misc';
 import { getFilename } from '@/utils/path';
@@ -54,15 +55,20 @@ const getFontBaseUrl = () =>
 
 const getAdditionalCJKFontLinks = () => {
   const fontBaseUrl = getFontBaseUrl();
+  // Readrok does not load CJK faces from storage.readest.com. System fonts and
+  // the other stylesheets below still apply.
+  const hosted = isReadrokFork()
+    ? ''
+    : hostedCJKFonts
+        .map(
+          (family) =>
+            `<link rel='stylesheet' href='${fontBaseUrl}/${encodeURIComponent(family)}/result.css' crossorigin="anonymous" />`,
+        )
+        .join('\n  ');
   return `
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/misans-webfont@1.0.4/misans-l3/misans-l3/result.min.css" crossorigin="anonymous" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/lxgw-wenkai-screen-web/1.520.0/lxgwwenkaigbscreen/result.css" crossorigin="anonymous" />
-  ${hostedCJKFonts
-    .map(
-      (family) =>
-        `<link rel='stylesheet' href='${fontBaseUrl}/${encodeURIComponent(family)}/result.css' crossorigin="anonymous" />`,
-    )
-    .join('\n  ')}
+  ${hosted}
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?${cjkGoogleFonts
     .map(
       ({ family, weights }) =>
