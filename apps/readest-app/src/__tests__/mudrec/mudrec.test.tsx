@@ -212,6 +212,99 @@ describe('отображение ответа и экранирование', ()
     expect(document.body.textContent).toContain('<script>alert(1)</script>');
   });
 
+  it('нумерует рыхлый список 1, 2, 3, 4, а не единицей на каждый пункт', () => {
+    const { container } = render(
+      <SafeMarkdown
+        source={[
+          'Сильнейшая версия позиции автора:',
+          '',
+          '1. Здоровье — это дело, а не пауза.',
+          '',
+          '2. Честность в мелочах.',
+          '',
+          '3. Короткое письмо — знак уважения.',
+          '',
+          '4. Зрелая связь не держится на отчётах.',
+          '',
+          'Где граница: дальше уже характер.',
+        ].join('\n')}
+      />,
+    );
+    const lists = [...container.querySelectorAll('ol')];
+    expect(lists).toHaveLength(1);
+    expect(lists[0]?.getAttribute('start')).toBe('1');
+    expect(
+      [...(lists[0]?.children ?? [])]
+        .filter((node) => node.tagName === 'LI')
+        .map((node) => node.textContent),
+    ).toEqual([
+      'Здоровье — это дело, а не пауза.',
+      'Честность в мелочах.',
+      'Короткое письмо — знак уважения.',
+      'Зрелая связь не держится на отчётах.',
+    ]);
+    const paragraphs = [...container.querySelectorAll('p')].map((node) => node.textContent);
+    expect(paragraphs).toEqual([
+      'Сильнейшая версия позиции автора:',
+      'Где граница: дальше уже характер.',
+    ]);
+  });
+
+  it('нумерует плотный список подряд и список, который начинается не с 1', () => {
+    const tight = render(<SafeMarkdown source={'1. первый\n2. второй\n3. третий'} />);
+    const tightLists = [...tight.container.querySelectorAll('ol')];
+    expect(tightLists).toHaveLength(1);
+    expect(tightLists[0]?.getAttribute('start')).toBe('1');
+    expect(tightLists[0]?.querySelectorAll('li')).toHaveLength(3);
+
+    const loose = render(<SafeMarkdown source={'3. третий\n\n4. четвёртый\n\n\n5. пятый'} />);
+    const looseLists = [...loose.container.querySelectorAll('ol')];
+    expect(looseLists).toHaveLength(1);
+    expect(looseLists[0]?.getAttribute('start')).toBe('3');
+    expect(
+      [...(looseLists[0]?.children ?? [])]
+        .filter((node) => node.tagName === 'LI')
+        .map((node) => node.textContent),
+    ).toEqual(['третий', 'четвёртый', 'пятый']);
+  });
+
+  it('не склеивает нумерацию через абзац и не трогает список, цитату и жирный текст', () => {
+    const { container } = render(
+      <SafeMarkdown
+        source={[
+          '**жирный** и *курсив*',
+          '',
+          '- один',
+          '- два',
+          '',
+          '> цитата наставника',
+          '',
+          '1. первый пункт',
+          '',
+          'между списками',
+          '',
+          '8. снова с восьми',
+          '9. и девять',
+        ].join('\n')}
+      />,
+    );
+    expect(container.querySelector('strong')?.textContent).toBe('жирный');
+    expect(container.querySelector('em')?.textContent).toBe('курсив');
+    expect([...container.querySelectorAll('ul > li')].map((node) => node.textContent)).toEqual([
+      'один',
+      'два',
+    ]);
+    expect(container.querySelector('blockquote')?.textContent).toBe('цитата наставника');
+    const lists = [...container.querySelectorAll('ol')];
+    expect(lists.map((ol) => ol.getAttribute('start'))).toEqual(['1', '8']);
+    expect(
+      lists.map((ol) =>
+        [...ol.children].filter((node) => node.tagName === 'LI').map((node) => node.textContent),
+      ),
+    ).toEqual([['первый пункт'], ['снова с восьми', 'и девять']]);
+    expect(container.textContent).toContain('между списками');
+  });
+
   it('не создаёт ссылку из javascript: и из сырого HTML', () => {
     const { container } = render(
       <SafeMarkdown
