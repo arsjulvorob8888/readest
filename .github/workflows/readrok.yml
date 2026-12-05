@@ -7,7 +7,7 @@ on:
   push:
     # Ветка фичи нужна, чтобы сборка стартовала до влития: workflow_dispatch
     # с этой ветки недоступен, пока файл не лежит в main.
-    branches: [main, cursor/mudrec-reading-mentor-c18f]
+    branches: [main, cursor/mudrec-reading-mentor-c18f, cursor/readrok-publisher-privacy-3a09]
 
 permissions:
   contents: read
