@@ -65,6 +65,17 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
   const answer = pick(value, 'answer');
   const error = pick(value, 'error');
   const notice = pick(value, 'notice');
+  const sourceRaw = pick(request, 'source');
+  const originRaw = pick(request, 'origin');
+  const originCommand =
+    originRaw && typeof originRaw === 'object' ? pick(originRaw, 'command') : undefined;
+  const originQuote =
+    originRaw && typeof originRaw === 'object' ? pick(originRaw, 'quote') : undefined;
+  const origin =
+    typeof originCommand === 'string' && typeof originQuote === 'string'
+      ? { command: originCommand, quote: originQuote }
+      : undefined;
+  const source = sourceRaw === 'mentor-answer' || origin ? ('mentor-answer' as const) : undefined;
   return {
     request: {
       request_id: requestId,
@@ -80,6 +91,8 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
         percent: typeof percent === 'number' ? percent : null,
       },
       created_at: createdAt,
+      ...(source ? { source } : {}),
+      ...(origin ? { origin } : {}),
     },
     status,
     delivery,
