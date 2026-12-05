@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { getRuntimeConfig } from '@/services/runtimeConfig';
 import { withAuthRequestTimeout } from './authRequestTimeout';
+import { discardStoredReadestSession, isReadrokFork } from './fork';
 
 const supabaseUrl =
   getRuntimeConfig()?.supabaseUrl ||
@@ -35,6 +36,17 @@ const isProxiedAuthRequest = ({ pathname, searchParams }: URL) =>
 
 const authFetch = withAuthRequestTimeout((input, init) => fetch(input, init));
 
+// Readrok never talks to Supabase or the Readest auth proxy. The client still
+// has to be constructed (call sites import it), but its fetch throws before
+// any socket opens, and the stored session is wiped first so the SDK cannot
+// refresh a token it finds on disk.
+const forkBuild = isReadrokFork();
+if (forkBuild) discardStoredReadestSession();
+
+const refuseUpstreamFetch: typeof fetch = async () => {
+  throw new TypeError('Readrok: Readest cloud is disabled');
+};
+
 // A network that can't reach the proxy host (a filter that blocks the new
 // domain) goes to the Supabase host instead, as before the proxy existed;
 // otherwise every refresh fails and the reader is signed out (#7538). Only a
@@ -55,9 +67,18 @@ const proxyAuthFetch: typeof fetch = async (input, init) => {
 export const supabase = createClient(
   supabaseUrl,
   supabaseAnonKey,
-  READEST_CLOUD_HOSTS.includes(new URL(supabaseUrl).hostname)
-    ? { auth: { storageKey: 'sb-readest-auth-token' }, global: { fetch: proxyAuthFetch } }
-    : { global: { fetch: authFetch } },
+  forkBuild
+    ? {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+        global: { fetch: refuseUpstreamFetch },
+      }
+    : READEST_CLOUD_HOSTS.includes(new URL(supabaseUrl).hostname)
+      ? { auth: { storageKey: 'sb-readest-auth-token' }, global: { fetch: proxyAuthFetch } }
+      : { global: { fetch: authFetch } },
 );
 
 export const createSupabaseClient = (accessToken?: string) => {

@@ -3,6 +3,7 @@ import { Book } from '@/types/book';
 import { AppService } from '@/types/system';
 import { getCoverFilename } from './book';
 import { processDiscordCover } from './image';
+import { isReadrokFork } from '@/utils/fork';
 
 type CacheEntry = {
   url: string | null;
@@ -128,6 +129,8 @@ export const updateDiscordPresence = async (
   appService: AppService,
 ): Promise<void> => {
   if (!appService?.isDesktopApp) return;
+  // Cover upload goes to storage.readest.com. Readrok does not publish presence.
+  if (isReadrokFork()) return;
 
   try {
     const coverUrl = await getCoverUrlForDiscord(book, appService);
