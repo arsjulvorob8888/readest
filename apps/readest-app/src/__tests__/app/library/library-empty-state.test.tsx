@@ -35,6 +35,7 @@ afterEach(() => {
   useAuthMock.mockReset();
   navigateToLoginMock.mockReset();
   useEnvMock.mockReset();
+  vi.unstubAllEnvs();
 });
 
 describe('LibraryEmptyState', () => {
@@ -56,6 +57,16 @@ describe('LibraryEmptyState', () => {
 
     expect(screen.getByText(/pick a book from your device/i)).toBeTruthy();
     expect(screen.queryByText(/drop a book anywhere on this window/i)).toBeNull();
+  });
+
+  it('hides the sync button on the Readrok fork even when logged out', () => {
+    vi.stubEnv('NEXT_PUBLIC_FORK_BUILD', '1');
+    useEnvMock.mockReturnValue({ appService: { isMobile: false } });
+    useAuthMock.mockReturnValue({ user: null });
+    render(<LibraryEmptyState onImport={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'Import Books' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Sign in to sync your library' })).toBeNull();
   });
 
   it('hides the sync button when the user is logged in', () => {

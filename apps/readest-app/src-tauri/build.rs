@@ -18,6 +18,7 @@ fn main() {
         println!("cargo:rustc-link-arg=-Wl,--build-id=sha1");
     }
 
+    propagate_fork_build();
     propagate_sentry_dsn();
     propagate_app_version();
 
@@ -96,6 +97,12 @@ fn main() {
 /// not kept in sync with the app version (and only `package.json` carries the
 /// nightly `-YYYYMMDDHH` stamp). Absent/unparseable => unset, so the Rust code
 /// falls back to the crate version.
+/// Readrok: the official updater must stay compiled out even when the shell
+/// that launches `tauri build` forgot `READEST_FORK_BUILD`.
+fn propagate_fork_build() {
+    println!("cargo:rustc-env=READEST_FORK_BUILD=1");
+}
+
 fn propagate_app_version() {
     let package_json = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
         .join("..")
@@ -131,22 +138,10 @@ fn read_json_string_field(path: &Path, key: &str) -> Option<String> {
     None
 }
 
-/// Bake the Sentry DSN into the crate at build time via `cargo:rustc-env`, so
-/// `option_env!("SENTRY_DSN")` (and, on iOS, the `readest_sentry_dsn` FFI) sees
-/// it. Precedence: an existing `SENTRY_DSN` in the environment (CI secret / shell
-/// export) wins; otherwise fall back to the gitignored `.env.local`, then `.env`,
-/// at the app root. Absent everywhere => unset, so reporting stays disabled for
-/// local and fork builds. `rerun-if-*` makes cargo recompile when the value or
-/// the dotenv files change (avoiding a stale baked-in value).
-///
-/// Debug builds never bake a DSN, whatever the environment or the dotenv files
-/// say. `tauri dev` and `tauri ios dev` serve the app from the dev server, which
-/// puts the page on a different origin than Tauri's IPC custom protocol, so every
-/// report the injected `@sentry/browser` sends over that bridge fails -- and each
-/// failure logs an error that Sentry turns into another report, which spins until
-/// the WebView is too busy to render. The DSN is cleared rather than merely left
-/// unset because `option_env!` would otherwise still see a `SENTRY_DSN` exported
-/// in the developer's shell.
+/// Readrok never bakes a Sentry DSN. `option_env!("SENTRY_DSN")` must see an
+/// empty string, including when the shell exported one: otherwise the native
+/// SDK would report crashes to upstream Readest. The dotenv files stay in the
+/// rebuild graph so a later change is still noticed.
 fn propagate_sentry_dsn() {
     println!("cargo:rerun-if-env-changed=SENTRY_DSN");
     let app_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
@@ -155,20 +150,20 @@ fn propagate_sentry_dsn() {
     println!("cargo:rerun-if-changed={}", env_local.display());
     println!("cargo:rerun-if-changed={}", env_file.display());
 
-    if env::var("PROFILE").as_deref() != Ok("release") {
-        println!("cargo:rustc-env=SENTRY_DSN=");
-        return;
-    }
-
-    let dsn = env::var("SENTRY_DSN")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .or_else(|| read_env_value(&env_local, "SENTRY_DSN"))
-        .or_else(|| read_env_value(&env_file, "SENTRY_DSN"));
-
-    if let Some(dsn) = dsn {
-        println!("cargo:rustc-env=SENTRY_DSN={dsn}");
-    }
+    // Resolve the DSN so the dotenv files stay in the rebuild graph, then drop
+    // it. Readrok does not report crashes to upstream Sentry. An explicit empty
+    // value also hides a SENTRY_DSN exported in the shell: `option_env!` would
+    // otherwise still see it.
+    let _dsn = if env::var("PROFILE").as_deref() != Ok("release") {
+        None
+    } else {
+        env::var("SENTRY_DSN")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| read_env_value(&env_local, "SENTRY_DSN"))
+            .or_else(|| read_env_value(&env_file, "SENTRY_DSN"))
+    };
+    println!("cargo:rustc-env=SENTRY_DSN=");
 }
 
 /// Read a single `KEY=value` from a dotenv-style file, skipping blank lines and

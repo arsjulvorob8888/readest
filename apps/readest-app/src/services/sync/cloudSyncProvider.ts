@@ -1,6 +1,7 @@
 import type { SystemSettings } from '@/types/settings';
 import type { UserPlan } from '@/types/quota';
 import { isCloudSyncAllowed } from '@/utils/access';
+import { isReadrokFork } from '@/utils/fork';
 import type { FileSyncBackendKind } from '@/services/sync/file/providerRegistry';
 
 /**
@@ -98,7 +99,7 @@ export const hasAnyThirdPartyEnabled = (settings: SystemSettings | null | undefi
  * wins.
  */
 export const isReadestCloudEnabled = (settings: SystemSettings | null | undefined): boolean =>
-  settings?.readestCloud?.enabled ?? !hasAnyThirdPartyEnabled(settings);
+  isReadrokFork() ? false : (settings?.readestCloud?.enabled ?? !hasAnyThirdPartyEnabled(settings));
 
 /** Every provider syncing the library on this device, Readest Cloud first. */
 export const getCloudSyncProviders = (

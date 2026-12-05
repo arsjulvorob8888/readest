@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { isAuthRetryableFetchError, User } from '@supabase/supabase-js';
 import { supabase } from '@/utils/supabase';
+import { discardStoredReadestSession, isReadrokFork } from '@/utils/fork';
 import { claimGiftCards } from '@/libs/payment/gift/client';
 import { fetchSyncDevices, hasDeviceLimit } from '@/libs/syncDevices';
 import posthog from 'posthog-js';
@@ -28,22 +29,28 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [token, setToken] = useState<string | null>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('token');
-    }
-    return null;
+    if (isReadrokFork() || typeof window === 'undefined') return null;
+    return localStorage.getItem('token');
   });
   const [user, setUser] = useState<User | null>(() => {
-    if (typeof window !== 'undefined') {
-      const userJson = localStorage.getItem('user');
-      return userJson ? JSON.parse(userJson) : null;
-    }
-    return null;
+    if (isReadrokFork() || typeof window === 'undefined') return null;
+    const userJson = localStorage.getItem('user');
+    return userJson ? JSON.parse(userJson) : null;
   });
   // logout() refreshes before signing out, which reports the session again.
   const signingOut = useRef(false);
 
   useEffect(() => {
+    if (!isReadrokFork()) return;
+    // A session left by an earlier Readest install must not be refreshed.
+    // Clearing is local only; see discardStoredReadestSession.
+    discardStoredReadestSession();
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  useEffect(() => {
+    if (isReadrokFork()) return;
     type Session = { access_token: string; refresh_token: string; user: User };
     // The SDK's latest report, so a device check that answers late can't
     // publish a session that has changed or ended since.

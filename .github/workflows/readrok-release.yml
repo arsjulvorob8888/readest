@@ -1,0 +1,130 @@
+# Неподписанный установщик Readrok для Windows.
+# Телеметрия и автообновление Readest выключены переменными сборки и
+# tauri.readrok.json (createUpdaterArtifacts: false). Ключей подписи нет.
+name: Readrok Windows
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    tags:
+      - 'readrok-v*'
+    # workflow_dispatch нового файла GitHub принимает только с ветки по
+    # умолчанию. Пока этот файл не в main, пуш ветки PR сам собирает установщик.
+    branches:
+      - cursor/readrok-publisher-privacy-3a09
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readrok-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    name: Установщик Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      READEST_FORK_BUILD: '1'
+      READEST_DISABLE_UPDATER: '1'
+      NEXT_PUBLIC_FORK_BUILD: '1'
+      NEXT_PUBLIC_APP_PLATFORM: tauri
+    steps:
+      - name: Код
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Node 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Зависимости
+        run: pnpm install --frozen-lockfile
+
+      - name: Vendor
+        run: pnpm --filter @readest/readest-app setup-vendors
+
+      - name: Длинные пути git
+        shell: pwsh
+        run: git config --global core.longpaths true
+
+      - name: Сборка NSIS
+        working-directory: apps/readest-app
+        run: pnpm tauri build --config src-tauri/tauri.readrok.json --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Имя Readrok-<версия>-x64-setup.exe
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -Raw apps/readest-app/package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF -like 'refs/tags/readrok-v*') {
+            $version = $env:GITHUB_REF_NAME.Substring('readrok-v'.Length)
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $tag = "readrok-v$version"
+          }
+          $src = Get-ChildItem -Recurse -File -Filter '*setup.exe' |
+            Where-Object { $_.FullName -match '\\bundle\\nsis\\' } |
+            Select-Object -First 1
+          if (-not $src) { throw 'NSIS-установщик не найден' }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $name = "Readrok-$version-x64-setup.exe"
+          Copy-Item $src.FullName (Join-Path 'dist' $name) -Force
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "name=$name" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "path=dist/$name" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "installer=dist/$name tag=$tag"
+
+      - name: Артефакт
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.package.outputs.name }}
+          if-no-files-found: error
+          path: ${{ steps.package.outputs.path }}
+
+      - name: Релиз GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READROK_VERSION: ${{ steps.package.outputs.version }}
+          READROK_TAG: ${{ steps.package.outputs.tag }}
+          READROK_PATH: ${{ steps.package.outputs.path }}
+        run: |
+          set -euo pipefail
+          notes=$(mktemp)
+          cat > "$notes" <<EOF
+          Неподписанный установщик Readrok ${READROK_VERSION} для Windows 10/11 x64.
+
+          Файл: Readrok-${READROK_VERSION}-x64-setup.exe
+
+          Это форк Readest под AGPL-3.0. Издатель: Arseny (arsjulvorob8888). Код не подписан. Автообновление, телеметрия, Sentry и вход в облако Readest выключены. Библиотека остаётся на компьютере. «Мудрец» ходит только на http://127.0.0.1:8765.
+
+          Коммит: ${GITHUB_SHA}
+          EOF
+          if gh release view "$READROK_TAG" >/dev/null 2>&1; then
+            gh release upload "$READROK_TAG" "$READROK_PATH" --clobber
+            gh release edit "$READROK_TAG" --title "Readrok ${READROK_VERSION}" --notes-file "$notes" --latest
+          else
+            gh release create "$READROK_TAG" "$READROK_PATH" \
+              --target "$GITHUB_SHA" \
+              --title "Readrok ${READROK_VERSION}" \
+              --notes-file "$notes" \
+              --latest
+          fi
+          gh release view "$READROK_TAG" --json url,tagName,assets

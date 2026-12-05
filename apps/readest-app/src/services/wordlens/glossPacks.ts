@@ -1,4 +1,5 @@
 import { isWebAppPlatform } from '@/services/environment';
+import { isReadrokFork } from '@/utils/fork';
 import { downloadFile } from '@/libs/storage';
 import type { AppService } from '@/types/system';
 import type { ProgressHandler } from '@/utils/transfer';
@@ -145,6 +146,10 @@ export const fetchManifest = async (
   opts?: { download?: BytesDownloader; force?: boolean },
 ): Promise<WordLensManifest | null> => {
   if (manifestPromise && !opts?.force) return manifestPromise;
+  if (isReadrokFork()) {
+    manifestPromise = readPersistedManifest(appService);
+    return manifestPromise;
+  }
   const download = getDownloader(appService, opts?.download);
   manifestPromise = (async () => {
     try {
@@ -181,7 +186,8 @@ const ensurePackUncached = async (
 
   // Reader path with auto-download off: never hit the network for an uncached
   // pack. The settings panel passes allowDownload:true for explicit downloads.
-  if (opts?.allowDownload === false) return null;
+  // Readrok never downloads packs from cdn.readest.com.
+  if (opts?.allowDownload === false || isReadrokFork()) return null;
 
   const download = getDownloader(appService, opts?.download);
   const url = `${WORDLENS_CDN_BASE}/${pack.file}?v=${pack.sha256.slice(0, 8)}`;

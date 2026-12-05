@@ -4,6 +4,13 @@
     "beforeBuildCommand": "pnpm build"
   },
   "bundle": {
-    "createUpdaterArtifacts": false
+    "publisher": "Arseny (arsjulvorob8888)",
+    "copyright": "Copyright © Arseny (arsjulvorob8888). Readest © Bilingify LLC, AGPL-3.0.",
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": null,
+      "timestampUrl": null
+    }
   }
 }
