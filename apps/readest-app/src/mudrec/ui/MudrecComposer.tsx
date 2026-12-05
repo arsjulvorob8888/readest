@@ -29,6 +29,15 @@ export interface MudrecComposerProps {
   onCopy?: () => void | Promise<void>;
 }
 
+const COMMAND_DIGIT_COUNT = Math.min(MUDREC_COMMANDS.length, 9);
+
+const commandForDigit = (key: string | undefined) => {
+  if (!key || key.length !== 1) return undefined;
+  const index = Number(key) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= COMMAND_DIGIT_COUNT) return undefined;
+  return MUDREC_COMMANDS[index];
+};
+
 const MudrecComposer: React.FC<MudrecComposerProps> = ({
   quote,
   range,
@@ -150,11 +159,11 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       const typing =
         !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
       if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (!/^[1-8]$/.test(event.key)) return;
+      const command = commandForDigit(event.key);
+      if (!command) return;
       event.preventDefault();
       event.stopPropagation();
-      const command = MUDREC_COMMANDS[Number(event.key) - 1];
-      if (command) void send(command.id);
+      void send(command.id);
     };
     const onIframe = (event: CustomEvent) => {
       const key = (event.detail as { event?: KeyboardEvent } | undefined)?.event?.key;
@@ -162,9 +171,9 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
         onClose();
         return true;
       }
-      if (key && /^[1-8]$/.test(key)) {
-        const command = MUDREC_COMMANDS[Number(key) - 1];
-        if (command) void send(command.id);
+      const command = commandForDigit(key);
+      if (command) {
+        void send(command.id);
         return true;
       }
       return false;
@@ -217,6 +226,11 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
             onFocus={() => setActiveId(command.id)}
             onClick={() => void send(command.id)}
           >
+            {command.id === 'about_me' && (
+              <span className='mudrec-cmd-icon' aria-hidden>
+                ♥
+              </span>
+            )}
             {command.label}
           </button>
         ))}
@@ -237,7 +251,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
             aria-label='Теги'
           />
         </div>
-        <p className='mudrec-hint'>Цифры 1–8 выбирают команду</p>
+        <p className='mudrec-hint'>Цифры 1–{COMMAND_DIGIT_COUNT} выбирают команду</p>
         <div className='mudrec-actions'>
           {onCopy && (
             <button

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { page } from 'vitest/browser';
 
+import { MUDREC_COMMANDS } from '@/mudrec/commands';
 import { buildRequest } from '@/mudrec/payload';
 import { useMudrecStore } from '@/mudrec/store';
 import type { MudrecEntry } from '@/mudrec/types';
@@ -89,7 +90,7 @@ describe('выделение в карточке Мудреца', () => {
 
     const menu = await screen.findByTestId('mudrec-composer');
     expect(menu.getAttribute('data-source')).toBe('card');
-    expect(screen.getAllByTestId('mudrec-command')).toHaveLength(8);
+    expect(screen.getAllByTestId('mudrec-command')).toHaveLength(MUDREC_COMMANDS.length);
     expect(screen.getByRole('button', { name: 'Копировать' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Закрыть' })).toBeTruthy();
   });

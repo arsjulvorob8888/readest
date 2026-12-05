@@ -352,6 +352,133 @@ describe('отображение ответа и экранирование', ()
   });
 });
 
+describe('команда «О, это про меня!»', () => {
+  afterEach(() => {
+    useMudrecStore.setState({
+      entries: [],
+      relayUrl: RELAY,
+      hydrated: false,
+      relayUnreachable: false,
+    });
+  });
+
+  it('стоит сразу после разбора и уходит в реле теми же полями', () => {
+    const labels = MUDREC_COMMANDS.map((command) => command.label);
+    const deepenAt = labels.indexOf('Разобрать и углубиться');
+    expect(labels[deepenAt + 1]).toBe('О, это про меня!');
+    const command = MUDREC_COMMANDS[deepenAt + 1];
+    if (!command || command.label !== 'О, это про меня!') return;
+
+    const request = buildRequest(selection(command.id), { now: fixedNow, requestId: fixedId });
+    expect(request.command).toBe('О, это про меня!');
+    expect(request).toEqual({
+      request_id: fixedId(),
+      command: 'О, это про меня!',
+      quote: 'Человек есть мера всех вещей.',
+      thought: 'моя мысль',
+      tags: ['мера', 'софист'],
+      book: { title: 'Алиса', author: 'Кэрролл' },
+      location: { cfi: 'epubcfi(/6/4)', chapter: 'Глава I', page: 3, percent: 12.5 },
+      created_at: '2026-12-04T20:00:00.000Z',
+    });
+
+    const doc = readFileSync(resolve(__dirname, '../../../../../docs/putin-relay-api.md'), 'utf8');
+    const deepen = doc.indexOf('`Разобрать и углубиться`');
+    const mine = doc.indexOf('`О, это про меня!`');
+    const debate = doc.indexOf('`Спор с автором`');
+    expect(mine).toBeGreaterThan(deepen);
+    expect(debate).toBeGreaterThan(mine);
+    expect(doc).toContain('Одна из девяти строк');
+  });
+
+  it('в меню стоит с сердцем, цифра выбирает её, карточка носит метку', async () => {
+    const labels = MUDREC_COMMANDS.map((command) => command.label);
+    const deepenAt = labels.indexOf('Разобрать и углубиться');
+    expect(labels[deepenAt + 1]).toBe('О, это про меня!');
+    const command = MUDREC_COMMANDS[deepenAt + 1];
+    if (!command) return;
+
+    const sent: MudrecSelectionInput[] = [];
+    render(
+      <MudrecComposer
+        quote='Цитата'
+        book={{ title: 'Книга', author: 'Автор' }}
+        location={{ cfi: 'epubcfi(/6/4)', chapter: 'Глава I', page: 3, percent: 12.5 }}
+        source='menu'
+        onClose={() => {}}
+        onSubmit={async (input) => {
+          sent.push(input);
+          return { ok: true };
+        }}
+      />,
+    );
+
+    const button = screen.queryByRole('button', { name: 'О, это про меня!' });
+    expect(button).toBeTruthy();
+    expect(button?.querySelector('.mudrec-cmd-icon')?.textContent).toBe('♥');
+    expect(screen.getByText('Цифры 1–9 выбирают команду')).toBeTruthy();
+    const buttons = screen.getAllByTestId('mudrec-command');
+    expect(buttons[deepenAt + 1]?.textContent).toContain('О, это про меня!');
+
+    fireEvent.keyDown(window, { key: String(deepenAt + 2) });
+    await waitFor(() => expect(sent[0]?.command).toBe(command.id));
+    expect(sent[0]).toMatchObject({
+      quote: 'Цитата',
+      thought: '',
+      tags: [],
+      book: { title: 'Книга', author: 'Автор' },
+      location: { cfi: 'epubcfi(/6/4)', chapter: 'Глава I', page: 3, percent: 12.5 },
+    });
+
+    const request = buildRequest(
+      {
+        ...selection(command.id),
+        thought: '',
+        tags: [],
+      },
+      { now: fixedNow, requestId: fixedId },
+    );
+    useMudrecStore.setState({
+      entries: [
+        {
+          request,
+          status: 'answered',
+          delivery: 'sent',
+          answer: 'Узнаю себя в этой фразе.',
+        },
+      ],
+      relayUrl: RELAY,
+      hydrated: true,
+      relayUnreachable: false,
+    });
+    render(<MudrecPanel />);
+    const panel = screen.getByTestId('mudrec-panel');
+    expect(panel.textContent).toContain('О, это про меня!');
+    expect(screen.getByText('Узнаю себя в этой фразе.')).toBeTruthy();
+    expect(screen.getByText(STATUS_LABEL.answered)).toBeTruthy();
+  });
+
+  it('девятая цифра по-прежнему выбирает последнюю команду', async () => {
+    expect(MUDREC_COMMANDS).toHaveLength(9);
+    const sent: MudrecSelectionInput[] = [];
+    render(
+      <MudrecComposer
+        quote='Цитата'
+        book={{ title: 'Книга', author: 'Автор' }}
+        location={{ cfi: '', chapter: '', page: null, percent: null }}
+        source='palette'
+        onClose={() => {}}
+        onSubmit={async (input) => {
+          sent.push(input);
+          return { ok: true };
+        }}
+      />,
+    );
+    fireEvent.keyDown(window, { key: '9' });
+    await waitFor(() => expect(sent[0]?.command).toBe(MUDREC_COMMANDS[8]?.id));
+  });
+});
+
 describe('старый формат ответов реле', () => {
   it('переводит items с русскими статусами в answers', async () => {
     const answers = await fetchAnswers(
