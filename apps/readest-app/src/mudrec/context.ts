@@ -84,12 +84,23 @@ const looksLikeName = (value: string): boolean => {
 
 const stripExt = (filename?: string) => filename?.replace(/\.[^.\\/]+$/u, '');
 
+/** Дефис между буквой/точкой и заглавной: «Ф.Д.C.-Великие» → «Ф.Д.C.». Без lookbehind. */
+const cutHardHyphen = (text: string): string => {
+  for (let i = 1; i < text.length - 1; i++) {
+    if (text[i] !== '-') continue;
+    const before = text[i - 1] ?? '';
+    const after = text[i + 1] ?? '';
+    if (/[\p{L}.]/u.test(before) && /\p{Lu}/u.test(after)) return text.slice(0, i);
+  }
+  return text;
+};
+
 const nameFromLabel = (raw?: string): string | undefined => {
   const text = raw?.replace(/\s+/g, ' ').trim();
   if (!text) return undefined;
   const spaced = text.split(/\s+[-–—]\s+/u)[0] ?? '';
   if (spaced && spaced !== text && looksLikeName(spaced)) return cleanName(spaced);
-  const hard = text.split(/(?<=[\p{L}.])-(?=\p{Lu})/u)[0] ?? '';
+  const hard = cutHardHyphen(text);
   if (hard && hard !== text && looksLikeName(hard)) return cleanName(hard);
   const lead = text.match(
     /^(\p{Lu}[\p{L}'’-]+,\s*(?:\p{Lu}\.\s*){1,4}|\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}\.){1,4})(?=\s+\p{Lu})/u,
