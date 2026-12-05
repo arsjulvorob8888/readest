@@ -26,6 +26,7 @@ import { DEFAULT_NEARBY_WORDS } from '@/utils/searchConfig';
 import { addLibrarySearchHistory } from './utils/searchHistory';
 import type { LibrarySearchTarget } from '@/types/book';
 import { navigateToLibrary, navigateToReader } from '@/utils/nav';
+import { isReadrokFork, shouldResumeCloudLogin } from '@/utils/fork';
 import { splitLibraryOpenIds } from '@/utils/audiobook';
 import { listFormater, markBookDeleted } from '@/utils/book';
 import { getImportErrorMessage } from '@/services/errors';
@@ -751,7 +752,12 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           setSettings(settings);
           saveSettings(envConfig, settings);
         }
-      } else if (settings.keepLogin) {
+      } else if (isReadrokFork() && settings.keepLogin) {
+        // Drop the flag locally. Do not open /auth: that page returns here.
+        settings.keepLogin = false;
+        setSettings(settings);
+        void saveSettings(envConfig, settings);
+      } else if (shouldResumeCloudLogin(!!settings.keepLogin, false)) {
         router.push('/auth');
       }
     };

@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { discardStoredReadestSession, FORK_BLOCKED_ORIGIN, isReadrokFork } from '@/utils/fork';
+import {
+  discardStoredReadestSession,
+  FORK_BLOCKED_ORIGIN,
+  isReadrokFork,
+  shouldResumeCloudLogin,
+} from '@/utils/fork';
 import type { SystemSettings } from '@/types/settings';
 
 afterEach(() => {
@@ -14,6 +19,13 @@ describe('Readrok fork privacy switch', () => {
     expect(isReadrokFork()).toBe(false);
     vi.stubEnv('NEXT_PUBLIC_FORK_BUILD', '1');
     expect(isReadrokFork()).toBe(true);
+  });
+
+  it('does not send a saved cloud login back to the sign-in page', () => {
+    expect(shouldResumeCloudLogin(true, false)).toBe(true);
+    vi.stubEnv('NEXT_PUBLIC_FORK_BUILD', '1');
+    expect(shouldResumeCloudLogin(true, false)).toBe(false);
+    expect(shouldResumeCloudLogin(true, true)).toBe(false);
   });
 
   it('drops a stored Readest login without calling the network', () => {

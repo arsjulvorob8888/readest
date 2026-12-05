@@ -7,6 +7,14 @@
 export const isReadrokFork = (): boolean => process.env['NEXT_PUBLIC_FORK_BUILD'] === '1';
 
 /**
+ * A previous Readest sign-in leaves `keepLogin` on disk. The fork has no
+ * cloud session, so sending that user to /auth makes the auth page bounce
+ * straight back to the library, which sends them again. Stay on the library.
+ */
+export const shouldResumeCloudLogin = (keepLogin: boolean, signedIn: boolean): boolean =>
+  !isReadrokFork() && keepLogin && !signedIn;
+
+/**
  * Loopback address with no listener. Fork builds point Readest API clients
  * here so a leftover call fails on this machine instead of reaching
  * web.readest.com / node.readest.com.
