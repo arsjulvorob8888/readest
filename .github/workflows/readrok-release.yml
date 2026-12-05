@@ -5,6 +5,7 @@ name: Readrok Windows
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     tags:
       - 'readrok-v*'
