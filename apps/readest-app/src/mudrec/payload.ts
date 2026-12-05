@@ -6,6 +6,19 @@ import type {
   MudrecSelectionInput,
 } from './types';
 
+/** Попадает в JSON только у запроса из карточки ответа. */
+export const MUDREC_ANSWER_SOURCE = 'mentor-answer' as const;
+
+/** Дубль признака в тегах: реле уже хранит tags, даже если не знает source. */
+export const MUDREC_ANSWER_TAG = 'ответ Мудреца';
+
+const TAG_LIMIT = 20;
+
+export const withAnswerTag = (tags: string[]): string[] => {
+  const rest = tags.filter((tag) => tag !== MUDREC_ANSWER_TAG);
+  return [MUDREC_ANSWER_TAG, ...rest].slice(0, TAG_LIMIT);
+};
+
 const finiteOrNull = (value: number | null | undefined): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
@@ -49,12 +62,16 @@ export const buildRequest = (
   const requestId = deps?.requestId ?? (() => crypto.randomUUID());
   const now = deps?.now ?? (() => new Date());
   const chapter = (input.location.chapter || input.context?.chapter || '').trim();
+  const tags = input.tags.map((tag) => tag.trim()).filter(Boolean);
+  const origin = input.origin
+    ? { command: input.origin.command.trim(), quote: input.origin.quote.trim() }
+    : undefined;
   const request: MudrecCommandRequest = {
     request_id: requestId(),
     command: command.label,
     quote,
     thought: input.thought.trim(),
-    tags: input.tags.map((tag) => tag.trim()).filter(Boolean),
+    tags: origin ? withAnswerTag(tags) : tags,
     book: {
       title: input.book.title.trim(),
       author: input.book.author.trim(),
@@ -69,6 +86,10 @@ export const buildRequest = (
   };
   if (input.context && Object.keys(input.context).length > 0) request.context = input.context;
   if (image) request.image = image;
+  if (origin) {
+    request.source = MUDREC_ANSWER_SOURCE;
+    request.origin = origin;
+  }
   return request;
 };
 

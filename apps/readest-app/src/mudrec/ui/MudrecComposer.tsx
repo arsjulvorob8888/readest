@@ -10,6 +10,7 @@ import { encodeBlob } from '../image';
 import { parseTags } from '../payload';
 import { useMudrecStore } from '../store';
 import type {
+  MudrecAnswerOrigin,
   MudrecBookRef,
   MudrecContext,
   MudrecImage,
@@ -28,13 +29,26 @@ export interface MudrecComposerProps {
   range?: Range | null;
   book: MudrecBookRef;
   location: MudrecLocation;
-  source: 'menu' | 'palette';
+  source: 'menu' | 'palette' | 'card';
+  /** Родительская карточка, если цитата взята из её ответа. */
+  origin?: MudrecAnswerOrigin;
   onClose: () => void;
   onSubmit?: (input: MudrecSelectionInput) => Promise<{ ok: boolean; message?: string }>;
   gather?: () => { quote?: string; context?: MudrecContext };
   capturePage?: () => Promise<MudrecImage | undefined>;
   figure?: MudrecFigure | null;
+  /** Копирует текущую цитату. В меню книги пункт не нужен — там своя кнопка. */
+  onCopy?: () => void | Promise<void>;
 }
+
+const COMMAND_DIGIT_COUNT = Math.min(MUDREC_COMMANDS.length, 9);
+
+const commandForDigit = (key: string | undefined) => {
+  if (!key || key.length !== 1) return undefined;
+  const index = Number(key) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= COMMAND_DIGIT_COUNT) return undefined;
+  return MUDREC_COMMANDS[index];
+};
 
 const MudrecComposer: React.FC<MudrecComposerProps> = ({
   quote,
@@ -42,11 +56,13 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   book,
   location,
   source,
+  origin,
   onClose,
   onSubmit,
   gather,
   capturePage,
   figure,
+  onCopy,
 }) => {
   const submitStore = useMudrecStore((state) => state.submit);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -59,6 +75,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   const tagsRef = useRef(tags);
   const attachRef = useRef(attachPage);
   const quoteRef = useRef(quote);
+  const originRef = useRef(origin);
   const bookRef = useRef(book);
   const locationRef = useRef(location);
   const gatherRef = useRef(gather);
@@ -68,6 +85,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   tagsRef.current = tags;
   attachRef.current = attachPage;
   quoteRef.current = quote;
+  originRef.current = origin;
   bookRef.current = book;
   locationRef.current = location;
   gatherRef.current = gather;
@@ -113,6 +131,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       },
       ...(prepared.context ? { context: prepared.context } : {}),
       ...(image ? { image } : {}),
+      ...(originRef.current ? { origin: originRef.current } : {}),
     };
     try {
       const result = await (onSubmit ?? submitStore)(input);
@@ -203,11 +222,11 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       const typing =
         !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
       if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (!/^[1-8]$/.test(event.key)) return;
+      const command = commandForDigit(event.key);
+      if (!command) return;
       event.preventDefault();
       event.stopPropagation();
-      const command = MUDREC_COMMANDS[Number(event.key) - 1];
-      if (command) void send(command.id);
+      void send(command.id);
     };
     const onIframe = (event: CustomEvent) => {
       const key = (event.detail as { event?: KeyboardEvent } | undefined)?.event?.key;
@@ -215,9 +234,9 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
         onClose();
         return true;
       }
-      if (key && /^[1-8]$/.test(key)) {
-        const command = MUDREC_COMMANDS[Number(key) - 1];
-        if (command) void send(command.id);
+      const command = commandForDigit(key);
+      if (command) {
+        void send(command.id);
         return true;
       }
       return false;
@@ -232,6 +251,14 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onClose, sending]);
 
+  const keepSelection = (event: React.MouseEvent) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest('input, textarea, [contenteditable="true"]')) return;
+    // Клик по меню в том же документе, что и карточка, иначе снимает выделение.
+    event.preventDefault();
+  };
+
   return (
     <div
       ref={dialogRef}
@@ -241,6 +268,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       tabIndex={-1}
       data-testid='mudrec-composer'
       data-source={source}
+      onMouseDown={keepSelection}
       className='mudrec-menu fixed end-6 top-24 z-[80] flex max-h-[min(640px,calc(100vh-8rem))] flex-col overflow-hidden outline-none'
     >
       <h2 className='mudrec-kicker'>Мудрец</h2>
@@ -261,6 +289,11 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
             onFocus={() => setActiveId(command.id)}
             onClick={() => void send(command.id)}
           >
+            {command.id === 'about_me' && (
+              <span className='mudrec-cmd-icon' aria-hidden>
+                ♥
+              </span>
+            )}
             {command.label}
           </button>
         ))}
@@ -292,10 +325,22 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
             aria-label='Теги'
           />
         </div>
-        <p className='mudrec-hint'>Цифры 1–8 выбирают команду</p>
-        <button type='button' aria-label='Закрыть' className='mudrec-close' onClick={onClose}>
-          Закрыть
-        </button>
+        <p className='mudrec-hint'>Цифры 1–{COMMAND_DIGIT_COUNT} выбирают команду</p>
+        <div className='mudrec-actions'>
+          {onCopy && (
+            <button
+              type='button'
+              className='mudrec-close'
+              data-testid='mudrec-copy'
+              onClick={() => void onCopy()}
+            >
+              Копировать
+            </button>
+          )}
+          <button type='button' aria-label='Закрыть' className='mudrec-close' onClick={onClose}>
+            Закрыть
+          </button>
+        </div>
       </div>
     </div>
   );

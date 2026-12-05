@@ -15,7 +15,9 @@ import {
   RELAY_UNREACHABLE_MESSAGE,
   STATUS_LABEL,
 } from '@/mudrec/messages';
-import { buildRequest, parseTags } from '@/mudrec/payload';
+import { buildRequest, MUDREC_ANSWER_TAG, parseTags } from '@/mudrec/payload';
+import { copyBelongsToMudrecCard, readMudrecCardSelection } from '@/mudrec/selection';
+import { loadEntries, saveEntries } from '@/mudrec/storage';
 import {
   applyAnswers,
   enqueueAndSend,
@@ -29,7 +31,12 @@ import type { MudrecEntry, MudrecSelectionInput } from '@/mudrec/types';
 import MudrecComposer from '@/mudrec/ui/MudrecComposer';
 import { MudrecEntryList } from '@/mudrec/ui/MudrecEntryList';
 import MudrecPanel from '@/mudrec/ui/MudrecPanel';
+import { writeTextToClipboard } from '@/utils/clipboard';
 import { createMockRelay } from './mockRelay';
+
+vi.mock('@/utils/clipboard', () => ({
+  writeTextToClipboard: vi.fn(async () => true),
+}));
 
 afterEach(() => {
   cleanup();
@@ -89,6 +96,35 @@ describe('формат запроса к реле', () => {
         'thought',
       ].sort(),
     );
+    expect(request).not.toHaveProperty('source');
+    expect(request).not.toHaveProperty('origin');
+    expect(request.tags).not.toContain(MUDREC_ANSWER_TAG);
+  });
+
+  it('из карточки ответа добавляет source, родителя и тег, не меняя книгу и место', () => {
+    const parent = selection();
+    const request = buildRequest(
+      {
+        ...selection('diary'),
+        quote: 'фрагмент ответа',
+        thought: 'родилась здесь',
+        tags: ['мера', MUDREC_ANSWER_TAG, 'мера'],
+        origin: { command: 'Объяснить простыми словами', quote: parent.quote },
+      },
+      { now: fixedNow, requestId: fixedId },
+    );
+    expect(request).toMatchObject({
+      command: 'В дневник',
+      quote: 'фрагмент ответа',
+      thought: 'родилась здесь',
+      book: parent.book,
+      location: parent.location,
+      source: 'mentor-answer',
+      origin: { command: 'Объяснить простыми словами', quote: parent.quote },
+    });
+    expect(request.tags[0]).toBe(MUDREC_ANSWER_TAG);
+    expect(request.tags.filter((tag) => tag === MUDREC_ANSWER_TAG)).toHaveLength(1);
+    expect(request.tags).toContain('мера');
   });
 
   it('режет теги и не принимает логин в адресе реле', () => {
@@ -176,6 +212,99 @@ describe('отображение ответа и экранирование', ()
     expect(document.body.textContent).toContain('<script>alert(1)</script>');
   });
 
+  it('нумерует рыхлый список 1, 2, 3, 4, а не единицей на каждый пункт', () => {
+    const { container } = render(
+      <SafeMarkdown
+        source={[
+          'Сильнейшая версия позиции автора:',
+          '',
+          '1. Здоровье — это дело, а не пауза.',
+          '',
+          '2. Честность в мелочах.',
+          '',
+          '3. Короткое письмо — знак уважения.',
+          '',
+          '4. Зрелая связь не держится на отчётах.',
+          '',
+          'Где граница: дальше уже характер.',
+        ].join('\n')}
+      />,
+    );
+    const lists = [...container.querySelectorAll('ol')];
+    expect(lists).toHaveLength(1);
+    expect(lists[0]?.getAttribute('start')).toBe('1');
+    expect(
+      [...(lists[0]?.children ?? [])]
+        .filter((node) => node.tagName === 'LI')
+        .map((node) => node.textContent),
+    ).toEqual([
+      'Здоровье — это дело, а не пауза.',
+      'Честность в мелочах.',
+      'Короткое письмо — знак уважения.',
+      'Зрелая связь не держится на отчётах.',
+    ]);
+    const paragraphs = [...container.querySelectorAll('p')].map((node) => node.textContent);
+    expect(paragraphs).toEqual([
+      'Сильнейшая версия позиции автора:',
+      'Где граница: дальше уже характер.',
+    ]);
+  });
+
+  it('нумерует плотный список подряд и список, который начинается не с 1', () => {
+    const tight = render(<SafeMarkdown source={'1. первый\n2. второй\n3. третий'} />);
+    const tightLists = [...tight.container.querySelectorAll('ol')];
+    expect(tightLists).toHaveLength(1);
+    expect(tightLists[0]?.getAttribute('start')).toBe('1');
+    expect(tightLists[0]?.querySelectorAll('li')).toHaveLength(3);
+
+    const loose = render(<SafeMarkdown source={'3. третий\n\n4. четвёртый\n\n\n5. пятый'} />);
+    const looseLists = [...loose.container.querySelectorAll('ol')];
+    expect(looseLists).toHaveLength(1);
+    expect(looseLists[0]?.getAttribute('start')).toBe('3');
+    expect(
+      [...(looseLists[0]?.children ?? [])]
+        .filter((node) => node.tagName === 'LI')
+        .map((node) => node.textContent),
+    ).toEqual(['третий', 'четвёртый', 'пятый']);
+  });
+
+  it('не склеивает нумерацию через абзац и не трогает список, цитату и жирный текст', () => {
+    const { container } = render(
+      <SafeMarkdown
+        source={[
+          '**жирный** и *курсив*',
+          '',
+          '- один',
+          '- два',
+          '',
+          '> цитата наставника',
+          '',
+          '1. первый пункт',
+          '',
+          'между списками',
+          '',
+          '8. снова с восьми',
+          '9. и девять',
+        ].join('\n')}
+      />,
+    );
+    expect(container.querySelector('strong')?.textContent).toBe('жирный');
+    expect(container.querySelector('em')?.textContent).toBe('курсив');
+    expect([...container.querySelectorAll('ul > li')].map((node) => node.textContent)).toEqual([
+      'один',
+      'два',
+    ]);
+    expect(container.querySelector('blockquote')?.textContent).toBe('цитата наставника');
+    const lists = [...container.querySelectorAll('ol')];
+    expect(lists.map((ol) => ol.getAttribute('start'))).toEqual(['1', '8']);
+    expect(
+      lists.map((ol) =>
+        [...ol.children].filter((node) => node.tagName === 'LI').map((node) => node.textContent),
+      ),
+    ).toEqual([['первый пункт'], ['снова с восьми', 'и девять']]);
+    expect(container.textContent).toContain('между списками');
+  });
+
   it('не создаёт ссылку из javascript: и из сырого HTML', () => {
     const { container } = render(
       <SafeMarkdown
@@ -218,6 +347,135 @@ describe('отображение ответа и экранирование', ()
     await waitFor(() => expect(sent[0]?.command).toBe('deepen'));
     expect(sent[0]?.thought).toBe('заметка');
     expect(sent[0]?.tags).toEqual(['тег']);
+    expect(sent[0]?.origin).toBeUndefined();
+    expect(screen.queryByRole('button', { name: 'Копировать' })).toBeNull();
+  });
+});
+
+describe('команда «О, это про меня!»', () => {
+  afterEach(() => {
+    useMudrecStore.setState({
+      entries: [],
+      relayUrl: RELAY,
+      hydrated: false,
+      relayUnreachable: false,
+    });
+  });
+
+  it('стоит сразу после разбора и уходит в реле теми же полями', () => {
+    const labels = MUDREC_COMMANDS.map((command) => command.label);
+    const deepenAt = labels.indexOf('Разобрать и углубиться');
+    expect(labels[deepenAt + 1]).toBe('О, это про меня!');
+    const command = MUDREC_COMMANDS[deepenAt + 1];
+    if (!command || command.label !== 'О, это про меня!') return;
+
+    const request = buildRequest(selection(command.id), { now: fixedNow, requestId: fixedId });
+    expect(request.command).toBe('О, это про меня!');
+    expect(request).toEqual({
+      request_id: fixedId(),
+      command: 'О, это про меня!',
+      quote: 'Человек есть мера всех вещей.',
+      thought: 'моя мысль',
+      tags: ['мера', 'софист'],
+      book: { title: 'Алиса', author: 'Кэрролл' },
+      location: { cfi: 'epubcfi(/6/4)', chapter: 'Глава I', page: 3, percent: 12.5 },
+      created_at: '2026-12-04T20:00:00.000Z',
+    });
+
+    const doc = readFileSync(resolve(__dirname, '../../../../../docs/putin-relay-api.md'), 'utf8');
+    const deepen = doc.indexOf('`Разобрать и углубиться`');
+    const mine = doc.indexOf('`О, это про меня!`');
+    const debate = doc.indexOf('`Спор с автором`');
+    expect(mine).toBeGreaterThan(deepen);
+    expect(debate).toBeGreaterThan(mine);
+    expect(doc).toContain('Одна из девяти строк');
+  });
+
+  it('в меню стоит с сердцем, цифра выбирает её, карточка носит метку', async () => {
+    const labels = MUDREC_COMMANDS.map((command) => command.label);
+    const deepenAt = labels.indexOf('Разобрать и углубиться');
+    expect(labels[deepenAt + 1]).toBe('О, это про меня!');
+    const command = MUDREC_COMMANDS[deepenAt + 1];
+    if (!command) return;
+
+    const sent: MudrecSelectionInput[] = [];
+    render(
+      <MudrecComposer
+        quote='Цитата'
+        book={{ title: 'Книга', author: 'Автор' }}
+        location={{ cfi: 'epubcfi(/6/4)', chapter: 'Глава I', page: 3, percent: 12.5 }}
+        source='menu'
+        onClose={() => {}}
+        onSubmit={async (input) => {
+          sent.push(input);
+          return { ok: true };
+        }}
+      />,
+    );
+
+    const button = screen.queryByRole('button', { name: 'О, это про меня!' });
+    expect(button).toBeTruthy();
+    expect(button?.querySelector('.mudrec-cmd-icon')?.textContent).toBe('♥');
+    expect(screen.getByText('Цифры 1–9 выбирают команду')).toBeTruthy();
+    const buttons = screen.getAllByTestId('mudrec-command');
+    expect(buttons[deepenAt + 1]?.textContent).toContain('О, это про меня!');
+
+    fireEvent.keyDown(window, { key: String(deepenAt + 2) });
+    await waitFor(() => expect(sent[0]?.command).toBe(command.id));
+    expect(sent[0]).toMatchObject({
+      quote: 'Цитата',
+      thought: '',
+      tags: [],
+      book: { title: 'Книга', author: 'Автор' },
+      location: { cfi: 'epubcfi(/6/4)', chapter: 'Глава I', page: 3, percent: 12.5 },
+    });
+
+    const request = buildRequest(
+      {
+        ...selection(command.id),
+        thought: '',
+        tags: [],
+      },
+      { now: fixedNow, requestId: fixedId },
+    );
+    useMudrecStore.setState({
+      entries: [
+        {
+          request,
+          status: 'answered',
+          delivery: 'sent',
+          answer: 'Узнаю себя в этой фразе.',
+        },
+      ],
+      relayUrl: RELAY,
+      hydrated: true,
+      relayUnreachable: false,
+    });
+    render(<MudrecPanel />);
+    const panel = screen.getByTestId('mudrec-panel');
+    expect(panel.textContent).toContain('О, это про меня!');
+    expect(screen.getByText('Узнаю себя в этой фразе.')).toBeTruthy();
+    expect(screen.getByText(STATUS_LABEL.answered)).toBeTruthy();
+  });
+
+  it('девятая цифра по-прежнему выбирает последнюю команду', async () => {
+    expect(MUDREC_COMMANDS).toHaveLength(9);
+    const sent: MudrecSelectionInput[] = [];
+    render(
+      <MudrecComposer
+        quote='Цитата'
+        book={{ title: 'Книга', author: 'Автор' }}
+        location={{ cfi: '', chapter: '', page: null, percent: null }}
+        source='palette'
+        onClose={() => {}}
+        onSubmit={async (input) => {
+          sent.push(input);
+          return { ok: true };
+        }}
+      />,
+    );
+    fireEvent.keyDown(window, { key: '9' });
+    await waitFor(() => expect(sent[0]?.command).toBe(MUDREC_COMMANDS[8]?.id));
   });
 
   it('прикладывает скрин страницы и context, не блокируя команду', async () => {
@@ -518,5 +776,210 @@ describe('горячая клавиша', () => {
       if (name === 'onMudrecCommandPalette') continue;
       for (const key of entry.keys) expect(taken.has(key)).toBe(false);
     }
+  });
+});
+
+const selectInside = (element: Element, snippet: string) => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let node = walker.nextNode();
+  while (node) {
+    const value = node.textContent ?? '';
+    const at = value.indexOf(snippet);
+    if (at !== -1) {
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + snippet.length);
+      const selection = window.getSelection();
+      if (!selection) throw new Error('нет выделения');
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return;
+    }
+    node = walker.nextNode();
+  }
+  throw new Error(`в карточке нет «${snippet}»`);
+};
+
+describe('текст карточки выделяется и открывает то же меню', () => {
+  afterEach(() => {
+    window.getSelection()?.removeAllRanges();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.mocked(writeTextToClipboard).mockClear();
+    useMudrecStore.setState({
+      entries: [],
+      relayUrl: RELAY,
+      hydrated: false,
+      relayUnreachable: false,
+    });
+  });
+
+  it('цитата и ответ доступны для выделения и контекстного меню', () => {
+    const css = readFileSync(resolve(__dirname, '../../mudrec/ui/mudrec.css'), 'utf8');
+    expect(css).toMatch(/\.mudrec-selectable\s*\{[^}]*user-select:\s*text/);
+    expect(css).not.toMatch(/\.mudrec-(quote|answer|selectable)[^{]*\{[^}]*user-select:\s*none/);
+
+    const entry: MudrecEntry = {
+      request: buildRequest(selection(), { now: fixedNow, requestId: fixedId }),
+      status: 'answered',
+      delivery: 'sent',
+      answer: 'Мысль рождается в ответе.',
+    };
+    render(
+      <div className='select-none'>
+        <MudrecEntryList entries={[entry]} />
+      </div>,
+    );
+    const quote = document.querySelector('.mudrec-quote');
+    const answer = document.querySelector('.mudrec-answer');
+    expect(quote?.classList.contains('mudrec-selectable')).toBe(true);
+    expect(answer?.classList.contains('mudrec-selectable')).toBe(true);
+    expect(quote?.getAttribute('data-mudrec-selectable')).toBe('');
+    expect(answer?.getAttribute('data-mudrec-selectable')).toBe('');
+    const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    answer?.dispatchEvent(menu);
+    expect(menu.defaultPrevented).toBe(false);
+  });
+
+  it('выделение внутри ответа читается как цитата этой карточки', () => {
+    const entry: MudrecEntry = {
+      request: buildRequest(selection(), { now: fixedNow, requestId: fixedId }),
+      status: 'answered',
+      delivery: 'sent',
+      answer: 'Мысль рождается в ответе.',
+    };
+    render(<MudrecEntryList entries={[entry]} />);
+    const answer = document.querySelector('.mudrec-answer p');
+    expect(answer).toBeTruthy();
+    selectInside(answer!, 'Мысль');
+    expect(copyBelongsToMudrecCard(window.getSelection())).toBe(true);
+    expect(readMudrecCardSelection()).toEqual({
+      requestId: entry.request.request_id,
+      text: 'Мысль',
+    });
+  });
+
+  it('меню по выделению шлёт фрагмент в реле и ставит новую карточку', async () => {
+    const relay = createMockRelay();
+    const parent = buildRequest(selection(), { now: fixedNow, requestId: fixedId });
+    const entry: MudrecEntry = {
+      request: parent,
+      status: 'answered',
+      delivery: 'sent',
+      answer: 'Мысль рождается в ответе наставника.',
+    };
+    useMudrecStore.setState({
+      entries: [entry],
+      relayUrl: RELAY,
+      hydrated: true,
+      relayUnreachable: false,
+    });
+    vi.stubGlobal('fetch', relay.fetch);
+    render(<MudrecPanel />);
+
+    const answer = document.querySelector('.mudrec-answer p');
+    expect(answer?.textContent).toBe('Мысль рождается в ответе наставника.');
+    selectInside(answer!, 'Мысль рождается');
+    fireEvent.pointerUp(answer!, { button: 0 });
+
+    expect(await screen.findByTestId('mudrec-composer')).toBeTruthy();
+    expect(screen.getAllByTestId('mudrec-command')).toHaveLength(MUDREC_COMMANDS.length);
+    expect(screen.getByRole('button', { name: 'Копировать' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Закрыть' })).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText('Моя мысль, если есть'), {
+      target: { value: 'из ответа' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Теги через запятую'), {
+      target: { value: 'разбор' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Копировать' }));
+    await waitFor(() => expect(writeTextToClipboard).toHaveBeenCalledWith('Мысль рождается'));
+
+    fireEvent.keyDown(window, { key: '2' });
+    await waitFor(() => expect(relay.requests).toHaveLength(1));
+    expect(relay.requests[0]).toMatchObject({
+      command: 'Разобрать и углубиться',
+      quote: 'Мысль рождается',
+      thought: 'из ответа',
+      tags: [MUDREC_ANSWER_TAG, 'разбор'],
+      book: parent.book,
+      location: parent.location,
+      source: 'mentor-answer',
+      origin: { command: parent.command, quote: parent.quote },
+    });
+    expect(screen.getAllByTestId('mudrec-entry')).toHaveLength(2);
+  });
+
+  it('«В дневник» из карточки уходит в реле с пометкой фрагмента ответа', async () => {
+    const relay = createMockRelay();
+    const parent = buildRequest(selection('deepen'), { now: fixedNow, requestId: fixedId });
+    useMudrecStore.setState({
+      entries: [
+        {
+          request: parent,
+          status: 'diary',
+          delivery: 'sent',
+          answer: 'Легло в дневник и ещё одна мысль.',
+        },
+      ],
+      relayUrl: RELAY,
+      hydrated: true,
+      relayUnreachable: false,
+    });
+    vi.stubGlobal('fetch', relay.fetch);
+    render(<MudrecPanel />);
+    const quote = document.querySelector('.mudrec-quote');
+    expect(quote).toBeTruthy();
+    selectInside(quote!, 'Человек');
+    fireEvent.pointerUp(quote!, { button: 0 });
+    fireEvent.click(await screen.findByRole('button', { name: 'В дневник' }));
+    await waitFor(() => expect(relay.requests[0]?.command).toBe('В дневник'));
+    expect(relay.requests[0]).toMatchObject({
+      quote: 'Человек',
+      source: 'mentor-answer',
+      tags: [MUDREC_ANSWER_TAG],
+      book: parent.book,
+      location: parent.location,
+      origin: { command: parent.command, quote: parent.quote },
+    });
+  });
+
+  it('Esc закрывает меню карточки и не отправляет запрос', async () => {
+    const relay = createMockRelay();
+    const parent = buildRequest(selection(), { now: fixedNow, requestId: fixedId });
+    useMudrecStore.setState({
+      entries: [
+        { request: parent, status: 'answered', delivery: 'sent', answer: 'Короткий ответ.' },
+      ],
+      relayUrl: RELAY,
+      hydrated: true,
+      relayUnreachable: false,
+    });
+    vi.stubGlobal('fetch', relay.fetch);
+    render(<MudrecPanel />);
+    const answer = document.querySelector('.mudrec-answer p');
+    selectInside(answer!, 'Короткий');
+    fireEvent.pointerUp(answer!, { button: 0 });
+    expect(await screen.findByTestId('mudrec-composer')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('mudrec-composer')).toBeNull());
+    expect(relay.requests).toHaveLength(0);
+  });
+
+  it('история сохраняет source и origin для повторной отправки', () => {
+    const request = buildRequest(
+      {
+        ...selection('diary'),
+        origin: { command: 'Спор с автором', quote: 'исходная цитата' },
+      },
+      { now: fixedNow, requestId: fixedId },
+    );
+    saveEntries([{ request, status: 'pending', delivery: 'queued' }]);
+    expect(loadEntries()[0]?.request).toMatchObject({
+      source: 'mentor-answer',
+      origin: { command: 'Спор с автором', quote: 'исходная цитата' },
+      tags: [MUDREC_ANSWER_TAG, 'мера', 'софист'],
+    });
   });
 });

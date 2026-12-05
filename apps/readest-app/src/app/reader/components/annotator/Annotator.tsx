@@ -116,6 +116,7 @@ import { annotationToolButtons } from './AnnotationTools';
 import { buildMudrecContext } from '@/mudrec/context';
 import { capturePageImage } from '@/mudrec/image';
 import { locationFromReader } from '@/mudrec/payload';
+import { copyBelongsToMudrecCard } from '@/mudrec/selection';
 import MudrecComposer from '@/mudrec/ui/MudrecComposer';
 import MudrecMenuIcon from '@/mudrec/ui/MudrecMenuIcon';
 import MudrecSync from '@/mudrec/ui/MudrecSync';
@@ -2429,6 +2430,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         return true;
       },
       onCopySelection: () => {
+        // Выделение в карточке Мудреца копирует сам WebView (Ctrl+C и меню).
+        if (copyBelongsToMudrecCard(window.getSelection())) return false;
         if (!selection?.text) return false;
         handleCopy(false);
         return true;
