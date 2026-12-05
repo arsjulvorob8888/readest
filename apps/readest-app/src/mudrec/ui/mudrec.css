@@ -55,6 +55,11 @@
   cursor: default;
 }
 
+.mudrec-cmd-icon {
+  display: inline-block;
+  margin-inline-end: 6px;
+}
+
 .mudrec-fields {
   display: flex;
   flex-direction: column;

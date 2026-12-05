@@ -2,6 +2,7 @@
 export const MUDREC_COMMANDS = [
   { id: 'diary', label: 'В дневник' },
   { id: 'deepen', label: 'Разобрать и углубиться' },
+  { id: 'about_me', label: 'О, это про меня!' },
   { id: 'debate', label: 'Спор с автором' },
   { id: 'steelman', label: 'Стальной человек' },
   { id: 'error_journal', label: 'В журнал ошибок мышления' },
