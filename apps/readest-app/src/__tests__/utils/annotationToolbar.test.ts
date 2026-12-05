@@ -12,6 +12,8 @@ import {
   shouldShowHighlightOptions,
   supportsProofread,
   getToolbarGrid,
+  getSelectionToolbarLayout,
+  MUDREC_LABEL_BUTTON,
   getToolbarItems,
   getToolbarGroupStarts,
 } from '@/utils/annotationToolbar';
@@ -250,5 +252,58 @@ describe('getToolbarGrid', () => {
     expect(getToolbarGrid(9, 300)).toEqual({ rows: 2, columns: 5 });
     expect(getToolbarGrid(16, 300)).toEqual({ rows: 2, columns: 8 });
     expect(getToolbarGrid(16, 200)).toEqual({ rows: 4, columns: 4 });
+  });
+});
+
+describe('getSelectionToolbarLayout', () => {
+  const desktop = {
+    separatorCount: 0,
+    separatorSize: 12,
+    maxPopupWidth: 300,
+    windowMaxWidth: 1260,
+    toolPitch: 44,
+    rowHeight: 44,
+    highlightMinWidth: 236,
+    allowLabel: true,
+  };
+
+  test('grows one row so the Мудрец label fits beside the icon tools', () => {
+    const layout = getSelectionToolbarLayout({ ...desktop, toolCount: 8 });
+    expect(layout.showMudrecLabel).toBe(true);
+    expect(layout.rows).toBe(1);
+    // The icon bar stays at its 300px cap; the label is added past that cap.
+    expect(layout.width).toBe(300 + MUDREC_LABEL_BUTTON);
+    expect(layout.height).toBe(44);
+    // Border, padding, eight 32px icons and the 64px word.
+    expect(layout.width).toBeGreaterThanOrEqual(2 + 16 + 8 * 32 + 64);
+  });
+
+  test('uses the book icon when the window cannot hold the word', () => {
+    const layout = getSelectionToolbarLayout({
+      ...desktop,
+      toolCount: 8,
+      windowMaxWidth: 340,
+    });
+    expect(layout.showMudrecLabel).toBe(false);
+    expect(layout.width).toBeLessThanOrEqual(340);
+    expect(layout.rows).toBeGreaterThanOrEqual(1);
+    expect(layout.width).toBeGreaterThanOrEqual(236);
+  });
+
+  test('counts the icon when the tools already wrap, so the color row stays clear', () => {
+    const layout = getSelectionToolbarLayout({ ...desktop, toolCount: 10, highlightMinWidth: 0 });
+    expect(layout.showMudrecLabel).toBe(false);
+    expect(layout).toMatchObject({ rows: 2, columns: 6, width: 6 * 44, height: 88 });
+  });
+
+  test('keeps a separator slot on the one-row bar that shows the label', () => {
+    const layout = getSelectionToolbarLayout({
+      ...desktop,
+      toolCount: 3,
+      separatorCount: 1,
+      highlightMinWidth: 0,
+    });
+    expect(layout.showMudrecLabel).toBe(true);
+    expect(layout.width).toBe(3 * 44 + 12 + MUDREC_LABEL_BUTTON);
   });
 });

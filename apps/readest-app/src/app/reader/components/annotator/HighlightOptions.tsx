@@ -81,9 +81,6 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
   const size10 = useResponsiveSize(10);
   const size16 = useResponsiveSize(16);
   const size30 = useResponsiveSize(30);
-  // Keep four colors visible for compact toolbars and five for larger toolbars.
-  const minColors = compact ? 4 : 5;
-  const colorStripMinLength = minColors * size16 + (minColors - 1) * size6 + 2 * size8 + 2;
   const highlightOptionsHeightPx = useResponsiveSize(OPTIONS_HEIGHT_PIX);
   const highlightOptionsPaddingPx = useResponsiveSize(OPTIONS_PADDING_PIX);
   const optionsRef = useRef<HTMLDivElement>(null);
@@ -354,12 +351,14 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
           ...(isVertical
             ? {
                 width: size30,
-                minHeight: isBwEink ? undefined : colorStripMinLength,
+                // Shrink and scroll instead of spilling onto the style buttons
+                // when the bar is narrower than the swatches.
+                minHeight: 0,
                 paddingBlock: size8,
               }
             : {
                 height: size30,
-                minWidth: isBwEink ? undefined : colorStripMinLength,
+                minWidth: 0,
                 paddingInline: size8,
               }),
           scrollbarWidth: 'none',
