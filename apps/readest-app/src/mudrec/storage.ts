@@ -1,6 +1,15 @@
 import { HISTORY_LIMIT, DEFAULT_RELAY_URL } from './messages';
 import { normalizeRelayUrl } from './relayUrl';
-import type { MudrecContext, MudrecEntry, MudrecImage, MudrecStatus } from './types';
+import type {
+  DiaryWrite,
+  DiaryWriteState,
+  MentorState,
+  MentorTrack,
+  MudrecContext,
+  MudrecEntry,
+  MudrecImage,
+  MudrecStatus,
+} from './types';
 import { MUDREC_STATUSES } from './types';
 
 const STORED_IMAGES = 5;
@@ -28,7 +37,63 @@ const bucket = (): Storage | null => {
 const isStatus = (value: unknown): value is MudrecStatus =>
   typeof value === 'string' && (MUDREC_STATUSES as readonly string[]).includes(value);
 
+const DIARY_STATES: readonly DiaryWriteState[] = [
+  'writing',
+  'written',
+  'queued',
+  'error',
+  'unreachable',
+];
+
+const MENTOR_STATES: readonly MentorState[] = [
+  'sent',
+  'queued_offline',
+  'auth_error',
+  'answered',
+  'relay_down',
+];
+
 const pick = (value: object, key: string): unknown => (value as { [key: string]: unknown })[key];
+
+const textOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length > 0 ? value : undefined;
+
+const diaryFromStored = (value: unknown): DiaryWrite | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const state = pick(value, 'state');
+  if (typeof state !== 'string' || !(DIARY_STATES as readonly string[]).includes(state)) {
+    return undefined;
+  }
+  if (state === 'writing') return undefined;
+  const detail = textOf(pick(value, 'detail'));
+  const path = textOf(pick(value, 'path'));
+  return {
+    state: state as DiaryWriteState,
+    ...(detail ? { detail } : {}),
+    ...(path ? { path } : {}),
+  };
+};
+
+const mentorFromStored = (value: unknown): MentorTrack | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const state = pick(value, 'state');
+  if (typeof state !== 'string' || !(MENTOR_STATES as readonly string[]).includes(state)) {
+    return undefined;
+  }
+  const nextRetryAt = textOf(pick(value, 'nextRetryAt'));
+  const message = textOf(pick(value, 'message'));
+  const sentAt = textOf(pick(value, 'sentAt'));
+  const checkedAt = pick(value, 'checkedAt');
+  const relayDown = pick(value, 'relayDown') === true;
+  return {
+    state: state as MentorState,
+    ...(nextRetryAt ? { nextRetryAt } : {}),
+    ...(message ? { message } : {}),
+    ...(sentAt ? { sentAt } : {}),
+    ...(typeof checkedAt === 'number' && Number.isFinite(checkedAt) ? { checkedAt } : {}),
+    ...(relayDown ? { relayDown } : {}),
+  };
+};
 
 const sanitizeEntry = (value: unknown): MudrecEntry | null => {
   if (!value || typeof value !== 'object') return null;
@@ -67,6 +132,8 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
   const answer = pick(value, 'answer');
   const error = pick(value, 'error');
   const notice = pick(value, 'notice');
+  const diaryWrite = diaryFromStored(pick(value, 'diaryWrite'));
+  const mentor = mentorFromStored(pick(value, 'mentor'));
   const context = pick(request, 'context');
   const image = imageFrom(pick(request, 'image'));
   const sourceRaw = pick(request, 'source');
@@ -105,6 +172,8 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
     answer: typeof answer === 'string' ? answer : undefined,
     error: typeof error === 'string' ? error : undefined,
     notice: typeof notice === 'string' ? notice : undefined,
+    ...(diaryWrite ? { diaryWrite } : {}),
+    ...(mentor ? { mentor } : {}),
   };
 };
 

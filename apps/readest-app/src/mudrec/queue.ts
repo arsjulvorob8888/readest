@@ -1,37 +1,205 @@
-import { fetchAnswers, postCommand, type RelayFetch } from './client';
-import { HISTORY_LIMIT, RELAY_DOWN_MESSAGE } from './messages';
-import { MudrecRelayError } from './relayUrl';
+import { fetchAnswers, fetchStatus, postCommand, type RelayFetch } from './client';
+import { commandById } from './commands';
+import {
+  HISTORY_LIMIT,
+  MENTOR_STATUS_POLL_MS,
+  RELAY_DOWN_MESSAGE,
+  RELAY_POST_TIMEOUT_MS,
+} from './messages';
 import { buildRequest } from './payload';
-import type { MudrecAnswer, MudrecEntry, MudrecSelectionInput } from './types';
+import {
+  DIARY_UNREACHABLE_LABEL,
+  MENTOR_AUTH_LABEL,
+  diaryToast,
+  diaryWriteFromBody,
+  mentorFromBody,
+  type ParsedMentor,
+} from './relayResult';
+import { MudrecRelayError } from './relayUrl';
+import type { DiaryWrite, MudrecAnswer, MudrecEntry, MudrecSelectionInput } from './types';
+
+const DIARY_COMMAND = commandById('diary')?.label ?? 'В дневник';
 
 const cap = (entries: MudrecEntry[]): MudrecEntry[] => entries.slice(0, HISTORY_LIMIT);
 
+const isDiary = (entry: MudrecEntry) => entry.request.command === DIARY_COMMAND;
+
+const terminalDiary = (entry: MudrecEntry) =>
+  entry.diaryWrite?.state === 'queued' ||
+  entry.diaryWrite?.state === 'error' ||
+  (entry.diaryWrite?.state === 'unreachable' && entry.delivery === 'sent');
+
 export const pendingSince = (entries: MudrecEntry[]): string | null => {
   const stamps = entries
-    .filter((entry) => entry.delivery === 'sent' && entry.status === 'pending')
+    .filter(
+      (entry) => entry.delivery === 'sent' && entry.status === 'pending' && !terminalDiary(entry),
+    )
     .map((entry) => entry.request.created_at)
     .sort();
   return stamps[0] ?? null;
 };
 
 export const hasMudrecWork = (entries: MudrecEntry[]): boolean =>
-  entries.some(
-    (entry) =>
-      entry.delivery === 'queued' || (entry.delivery === 'sent' && entry.status === 'pending'),
-  );
+  entries.some((entry) => {
+    if (entry.diaryWrite?.state === 'writing') return false;
+    if (terminalDiary(entry)) return false;
+    if (entry.mentor?.state === 'auth_error' || entry.mentor?.state === 'answered') return false;
+    return entry.delivery === 'queued' || (entry.delivery === 'sent' && entry.status === 'pending');
+  });
+
+export const applyMentor = (entry: MudrecEntry, parsed: ParsedMentor, now: number): MudrecEntry => {
+  const sentAt =
+    entry.mentor?.state === 'sent' && entry.mentor.sentAt
+      ? entry.mentor.sentAt
+      : new Date(now).toISOString();
+  if (parsed.state === 'queued_offline') {
+    return {
+      ...entry,
+      status: 'pending',
+      delivery: 'sent',
+      notice: undefined,
+      error: undefined,
+      mentor: {
+        state: 'queued_offline',
+        ...(parsed.nextRetryAt ? { nextRetryAt: parsed.nextRetryAt } : {}),
+        ...(parsed.message ? { message: parsed.message } : {}),
+        checkedAt: now,
+        relayDown: false,
+      },
+    };
+  }
+  if (parsed.state === 'auth_error') {
+    return {
+      ...entry,
+      status: 'error',
+      delivery: 'sent',
+      error: MENTOR_AUTH_LABEL,
+      notice: undefined,
+      mentor: {
+        state: 'auth_error',
+        ...(parsed.message ? { message: parsed.message } : {}),
+        relayDown: false,
+      },
+    };
+  }
+  if (parsed.state === 'answered' && parsed.answer) {
+    return {
+      ...entry,
+      status: 'answered',
+      answer: parsed.answer,
+      delivery: 'sent',
+      error: undefined,
+      notice: undefined,
+      mentor: { state: 'answered', sentAt: entry.mentor?.sentAt ?? sentAt, relayDown: false },
+    };
+  }
+  if (parsed.state === 'relay_down') {
+    return {
+      ...entry,
+      mentor: {
+        ...(entry.mentor ?? { state: 'relay_down' }),
+        state: 'relay_down',
+        relayDown: true,
+      },
+    };
+  }
+  return {
+    ...entry,
+    status: entry.status === 'answered' ? 'answered' : 'pending',
+    delivery: 'sent',
+    error: undefined,
+    notice: undefined,
+    mentor: { state: 'sent', sentAt, relayDown: false },
+  };
+};
+
+const withDiary = (
+  entry: MudrecEntry,
+  write: DiaryWrite,
+  delivery: MudrecEntry['delivery'],
+): MudrecEntry => {
+  if (write.state === 'written') {
+    return {
+      ...entry,
+      delivery,
+      status: 'diary',
+      diaryWrite: write,
+      notice: undefined,
+      error: undefined,
+    };
+  }
+  if (write.state === 'queued') {
+    return {
+      ...entry,
+      delivery,
+      status: 'pending',
+      diaryWrite: write,
+      notice: undefined,
+      error: undefined,
+    };
+  }
+  if (write.state === 'error') {
+    return {
+      ...entry,
+      delivery,
+      status: 'error',
+      diaryWrite: write,
+      notice: undefined,
+      error: undefined,
+    };
+  }
+  return {
+    ...entry,
+    delivery,
+    status: delivery === 'queued' ? 'pending' : 'error',
+    diaryWrite: { state: 'unreachable' },
+    notice: undefined,
+    error: undefined,
+  };
+};
 
 export const applyAnswers = (entries: MudrecEntry[], answers: MudrecAnswer[]): MudrecEntry[] => {
   const byId = new Map(answers.map((answer) => [answer.request_id, answer]));
   return entries.map((entry) => {
     const answer = byId.get(entry.request.request_id);
     if (!answer || answer.status === 'pending') return entry;
+    if (
+      entry.diaryWrite &&
+      entry.diaryWrite.state !== 'writing' &&
+      entry.diaryWrite.state !== 'written'
+    ) {
+      return entry;
+    }
+    if (
+      (entry.mentor?.state === 'queued_offline' || entry.mentor?.state === 'auth_error') &&
+      answer.status !== 'answered'
+    ) {
+      return entry;
+    }
+    if (entry.diaryWrite?.state === 'written') {
+      return {
+        ...entry,
+        status: 'diary',
+        answer: answer.answer ?? entry.answer,
+        error: undefined,
+        notice: undefined,
+        delivery: 'sent',
+      };
+    }
     return {
       ...entry,
       status: answer.status,
       answer: answer.answer,
       error: answer.status === 'error' ? answer.error || 'Ошибка реле' : undefined,
       notice: undefined,
-      delivery: 'sent' as const,
+      delivery: 'sent',
+      mentor: entry.mentor
+        ? {
+            ...entry.mentor,
+            state: answer.status === 'answered' ? 'answered' : entry.mentor.state,
+            relayDown: false,
+          }
+        : undefined,
     };
   });
 };
@@ -41,6 +209,25 @@ export interface SendResult {
   message?: string;
 }
 
+const withTimeout = async <T>(work: Promise<T>, ms: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new MudrecRelayError('timeout', 0, true)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+};
+
+const dropRelayMarks = (entry: MudrecEntry): MudrecEntry => {
+  const { mentor: _mentor, diaryWrite: _diary, ...rest } = entry;
+  return { ...rest, status: 'pending', notice: undefined };
+};
+
 export const enqueueAndSend = async (
   input: MudrecSelectionInput,
   options: {
@@ -49,14 +236,53 @@ export const enqueueAndSend = async (
     fetchImpl?: RelayFetch;
     now?: () => Date;
     requestId?: () => string;
+    onPending?: (entries: MudrecEntry[]) => void;
+    timeoutMs?: number;
   },
 ): Promise<SendResult> => {
   const request = buildRequest(input, { now: options.now, requestId: options.requestId });
-  const base: MudrecEntry = { request, status: 'pending', delivery: 'queued' };
+  const diary = request.command === DIARY_COMMAND;
+  const base: MudrecEntry = {
+    request,
+    status: 'pending',
+    delivery: 'queued',
+    ...(diary ? { diaryWrite: { state: 'writing' } } : {}),
+  };
+  const listed = cap([base, ...options.entries]);
+  if (diary) options.onPending?.(listed);
+  const timeoutMs = options.timeoutMs ?? RELAY_POST_TIMEOUT_MS;
   try {
-    await postCommand(options.relayUrl, request, options.fetchImpl);
+    const body = await withTimeout(
+      postCommand(options.relayUrl, request, options.fetchImpl),
+      timeoutMs,
+    );
+    if (diary) {
+      const write = diaryWriteFromBody(body);
+      return {
+        entries: cap([withDiary(base, write, 'sent'), ...options.entries]),
+        message: diaryToast(write),
+      };
+    }
+    const mentor = mentorFromBody(body);
+    if (mentor) {
+      const entry = applyMentor(base, mentor, (options.now ?? (() => new Date()))().getTime());
+      return {
+        entries: cap([entry, ...options.entries]),
+        message: mentor.state === 'auth_error' ? MENTOR_AUTH_LABEL : undefined,
+      };
+    }
     return { entries: cap([{ ...base, delivery: 'sent' }, ...options.entries]) };
   } catch (error) {
+    if (diary) {
+      const retryable = !(error instanceof MudrecRelayError) || error.retryable;
+      return {
+        entries: cap([
+          withDiary(base, { state: 'unreachable' }, retryable ? 'queued' : 'sent'),
+          ...options.entries,
+        ]),
+        message: retryable ? RELAY_DOWN_MESSAGE : DIARY_UNREACHABLE_LABEL,
+      };
+    }
     if (error instanceof MudrecRelayError && !error.retryable) {
       return {
         entries: cap([
@@ -72,9 +298,17 @@ export const enqueueAndSend = async (
       };
     }
     const message = error instanceof Error ? error.message : RELAY_DOWN_MESSAGE;
+    const relayDown = error instanceof MudrecRelayError || message === RELAY_DOWN_MESSAGE;
     return {
-      entries: cap([{ ...base, notice: message }, ...options.entries]),
-      message,
+      entries: cap([
+        {
+          ...base,
+          notice: relayDown ? undefined : message,
+          ...(relayDown ? { mentor: { state: 'relay_down' as const, relayDown: true } } : {}),
+        },
+        ...options.entries,
+      ]),
+      message: relayDown ? RELAY_DOWN_MESSAGE : message,
     };
   }
 };
@@ -83,17 +317,32 @@ export const retryQueued = async (
   entries: MudrecEntry[],
   relayUrl: string,
   fetchImpl?: RelayFetch,
+  timeoutMs: number = RELAY_POST_TIMEOUT_MS,
 ): Promise<MudrecEntry[]> => {
   const next: MudrecEntry[] = [];
   for (const entry of entries) {
-    if (entry.delivery !== 'queued') {
+    if (entry.delivery !== 'queued' || entry.diaryWrite?.state === 'writing') {
       next.push(entry);
       continue;
     }
     try {
-      await postCommand(relayUrl, entry.request, fetchImpl);
-      next.push({ ...entry, delivery: 'sent', notice: undefined });
+      const body = await withTimeout(postCommand(relayUrl, entry.request, fetchImpl), timeoutMs);
+      if (isDiary(entry)) {
+        next.push(withDiary({ ...entry, notice: undefined }, diaryWriteFromBody(body), 'sent'));
+        continue;
+      }
+      const mentor = mentorFromBody(body);
+      if (mentor) {
+        next.push(applyMentor({ ...entry, notice: undefined }, mentor, Date.now()));
+        continue;
+      }
+      next.push({ ...dropRelayMarks(entry), delivery: 'sent' });
     } catch (error) {
+      if (isDiary(entry)) {
+        const retryable = !(error instanceof MudrecRelayError) || error.retryable;
+        next.push(withDiary(entry, { state: 'unreachable' }, retryable ? 'queued' : 'sent'));
+        continue;
+      }
       if (error instanceof MudrecRelayError && !error.retryable) {
         next.push({
           ...entry,
@@ -102,12 +351,64 @@ export const retryQueued = async (
           error: error.message,
           notice: undefined,
         });
+      } else if (error instanceof MudrecRelayError) {
+        next.push({
+          ...entry,
+          notice: undefined,
+          mentor: { state: 'relay_down', relayDown: true },
+        });
       } else {
         next.push({
           ...entry,
           notice: error instanceof Error ? error.message : RELAY_DOWN_MESSAGE,
         });
       }
+    }
+  }
+  return next;
+};
+
+const statusDue = (entry: MudrecEntry, now: number): boolean => {
+  if (entry.mentor?.state !== 'queued_offline' || entry.delivery !== 'sent') return false;
+  const checked = entry.mentor.checkedAt;
+  if (typeof checked !== 'number') return true;
+  return now - checked >= MENTOR_STATUS_POLL_MS;
+};
+
+export const pullMentorStatus = async (
+  entries: MudrecEntry[],
+  relayUrl: string,
+  fetchImpl?: RelayFetch,
+  now: number = Date.now(),
+): Promise<MudrecEntry[]> => {
+  const next: MudrecEntry[] = [];
+  for (const entry of entries) {
+    if (!statusDue(entry, now)) {
+      next.push(entry);
+      continue;
+    }
+    try {
+      const body = await fetchStatus(relayUrl, entry.request.request_id, fetchImpl);
+      const mentor = mentorFromBody(body);
+      if (!mentor) {
+        next.push({
+          ...entry,
+          mentor: { ...entry.mentor, state: 'queued_offline', relayDown: false, checkedAt: now },
+        });
+        continue;
+      }
+      next.push(applyMentor(entry, mentor, now));
+    } catch {
+      next.push({
+        ...entry,
+        mentor: {
+          state: 'queued_offline',
+          ...(entry.mentor?.nextRetryAt ? { nextRetryAt: entry.mentor.nextRetryAt } : {}),
+          ...(entry.mentor?.message ? { message: entry.mentor.message } : {}),
+          relayDown: true,
+          checkedAt: now,
+        },
+      });
     }
   }
   return next;

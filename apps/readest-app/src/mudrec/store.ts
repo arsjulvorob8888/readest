@@ -1,10 +1,28 @@
 import { create } from 'zustand';
 
-import { pullAnswers, enqueueAndSend, retryQueued } from './queue';
+import { pullAnswers, pullMentorStatus, enqueueAndSend, retryQueued } from './queue';
 import { DEFAULT_RELAY_URL } from './messages';
 import { MudrecRelayError } from './relayUrl';
 import { loadEntries, loadRelayUrl, saveEntries, saveRelayUrl } from './storage';
 import type { MudrecEntry, MudrecSelectionInput } from './types';
+
+/** Тик не затирает карточку, которую отправка уже обновила, пока запрос был в пути. */
+const mergeTick = (
+  started: MudrecEntry[],
+  produced: MudrecEntry[],
+  latest: MudrecEntry[],
+): MudrecEntry[] => {
+  const startedIds = new Set(started.map((entry) => entry.request.request_id));
+  const producedById = new Map(produced.map((entry) => [entry.request.request_id, entry]));
+  return latest.map((entry) => {
+    if (!startedIds.has(entry.request.request_id)) return entry;
+    const next = producedById.get(entry.request.request_id);
+    if (!next) return entry;
+    if (next.diaryWrite?.state === 'writing' && entry.diaryWrite?.state !== 'writing') return entry;
+    if (next.delivery === 'queued' && entry.delivery === 'sent') return entry;
+    return next;
+  });
+};
 
 interface MudrecState {
   entries: MudrecEntry[];
@@ -47,9 +65,10 @@ export const useMudrecStore = create<MudrecState>((set, get) => ({
     const result = await enqueueAndSend(input, {
       relayUrl: state.relayUrl,
       entries: state.entries,
+      onPending: (entries) => set({ entries }),
     });
     let entries = result.entries;
-    let relayUnreachable = state.relayUnreachable;
+    let relayUnreachable = false;
     if (!result.message) {
       const pulled = await pullAnswers(entries, state.relayUrl);
       entries = pulled.entries;
@@ -62,9 +81,10 @@ export const useMudrecStore = create<MudrecState>((set, get) => ({
   tick: async () => {
     const state = get();
     let entries = await retryQueued(state.entries, state.relayUrl);
+    entries = await pullMentorStatus(entries, state.relayUrl);
     const pulled = await pullAnswers(entries, state.relayUrl);
-    entries = pulled.entries;
-    const entriesChanged = JSON.stringify(entries) !== JSON.stringify(state.entries);
+    entries = mergeTick(state.entries, entries, get().entries);
+    const entriesChanged = JSON.stringify(entries) !== JSON.stringify(get().entries);
     if (entriesChanged) saveEntries(entries);
     if (entriesChanged || pulled.relayUnreachable !== state.relayUnreachable) {
       set({ entries, relayUnreachable: pulled.relayUnreachable });

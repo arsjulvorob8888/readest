@@ -96,6 +96,31 @@ export interface MudrecCommandRequest {
 
 export type MudrecStatus = 'pending' | 'answered' | 'diary' | 'error';
 
+export type DiaryWriteState = 'writing' | 'written' | 'queued' | 'error' | 'unreachable';
+
+/** Честный итог команды «В дневник» по телу POST /command. */
+export interface DiaryWrite {
+  state: DiaryWriteState;
+  /** Текст реле (`message`), под бейджем. */
+  detail?: string;
+  path?: string;
+}
+
+export type MentorState = 'sent' | 'queued_offline' | 'auth_error' | 'answered' | 'relay_down';
+
+/** Поле `mentor` у команд, кроме «В дневник». Нет объекта — старое реле. */
+export interface MentorTrack {
+  state: MentorState;
+  nextRetryAt?: string;
+  message?: string;
+  /** Когда реле впервые сказало sent. От него считаются 10 минут. */
+  sentAt?: string;
+  /** Последний GET /status, мс. */
+  checkedAt?: number;
+  /** Опрос /status не дошёл до реле. */
+  relayDown?: boolean;
+}
+
 export interface MudrecAnswer {
   request_id: string;
   status: MudrecStatus;
@@ -110,6 +135,8 @@ export interface MudrecEntry {
   answer?: string;
   error?: string;
   notice?: string;
+  diaryWrite?: DiaryWrite;
+  mentor?: MentorTrack;
 }
 
 export interface MudrecSelectionInput {
