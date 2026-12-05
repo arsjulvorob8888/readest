@@ -26,7 +26,7 @@ const AnnotationToolButton: React.FC<AnnotationToolButtonProps> = ({
   };
   return (
     <div
-      className='lg:tooltip lg:tooltip-bottom'
+      className={clsx('lg:tooltip lg:tooltip-bottom', label && 'shrink-0')}
       title={!buttonClicked && showTooltip ? tooltipText : undefined}
     >
       <button
@@ -34,14 +34,18 @@ const AnnotationToolButton: React.FC<AnnotationToolButtonProps> = ({
         aria-label={tooltipText}
         className={clsx(
           'flex h-8 min-h-8 items-center justify-center',
-          label ? 'w-auto min-w-8 px-2' : 'w-8 p-0',
+          label ? 'w-auto min-w-8 shrink-0 px-2' : 'w-8 p-0',
           disabled
             ? 'cursor-not-allowed opacity-50'
             : 'not-eink:hover:bg-base-200 eink:hover:border rounded-md',
         )}
         disabled={disabled}
       >
-        {label ? <span className='text-xs font-semibold'>{label}</span> : <Icon />}
+        {label ? (
+          <span className='whitespace-nowrap text-xs font-semibold'>{label}</span>
+        ) : (
+          <Icon />
+        )}
       </button>
     </div>
   );
