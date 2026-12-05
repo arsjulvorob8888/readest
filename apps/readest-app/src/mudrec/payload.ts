@@ -1,5 +1,10 @@
 import { commandById } from './commands';
-import type { MudrecCommandRequest, MudrecLocation, MudrecSelectionInput } from './types';
+import type {
+  MudrecCommandRequest,
+  MudrecImage,
+  MudrecLocation,
+  MudrecSelectionInput,
+} from './types';
 
 /** Попадает в JSON только у запроса из карточки ответа. */
 export const MUDREC_ANSWER_SOURCE = 'mentor-answer' as const;
@@ -52,9 +57,11 @@ export const buildRequest = (
   const command = commandById(input.command);
   if (!command) throw new Error('Неизвестная команда');
   const quote = input.quote.trim();
-  if (!quote) throw new Error('Нет выделенного текста');
+  const image = input.image?.data ? input.image : undefined;
+  if (!quote && !image) throw new Error('Нет выделенного текста');
   const requestId = deps?.requestId ?? (() => crypto.randomUUID());
   const now = deps?.now ?? (() => new Date());
+  const chapter = (input.location.chapter || input.context?.chapter || '').trim();
   const tags = input.tags.map((tag) => tag.trim()).filter(Boolean);
   const origin = input.origin
     ? { command: input.origin.command.trim(), quote: input.origin.quote.trim() }
@@ -71,14 +78,24 @@ export const buildRequest = (
     },
     location: {
       cfi: input.location.cfi ?? '',
-      chapter: input.location.chapter ?? '',
+      chapter,
       page: finiteOrNull(input.location.page),
       percent: finiteOrNull(input.location.percent),
     },
     created_at: now().toISOString(),
   };
-  if (!origin) return request;
-  request.source = MUDREC_ANSWER_SOURCE;
-  request.origin = origin;
+  if (input.context && Object.keys(input.context).length > 0) request.context = input.context;
+  if (image) request.image = image;
+  if (origin) {
+    request.source = MUDREC_ANSWER_SOURCE;
+    request.origin = origin;
+  }
   return request;
+};
+
+/** В реле уходит картинка без локальной миниатюры. */
+export const imageForWire = (image: MudrecImage | undefined): MudrecImage | undefined => {
+  if (!image?.data) return undefined;
+  const { thumb: _thumb, ...wire } = image;
+  return wire;
 };

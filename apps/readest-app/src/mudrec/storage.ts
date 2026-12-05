@@ -1,7 +1,9 @@
 import { HISTORY_LIMIT, DEFAULT_RELAY_URL } from './messages';
 import { normalizeRelayUrl } from './relayUrl';
-import type { MudrecEntry, MudrecStatus } from './types';
+import type { MudrecContext, MudrecEntry, MudrecImage, MudrecStatus } from './types';
 import { MUDREC_STATUSES } from './types';
+
+const STORED_IMAGES = 5;
 
 const HISTORY_KEY = 'readrok.mudrec.history';
 const URL_KEY = 'readrok.mudrec.relayUrl';
@@ -65,6 +67,8 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
   const answer = pick(value, 'answer');
   const error = pick(value, 'error');
   const notice = pick(value, 'notice');
+  const context = pick(request, 'context');
+  const image = imageFrom(pick(request, 'image'));
   const sourceRaw = pick(request, 'source');
   const originRaw = pick(request, 'origin');
   const originCommand =
@@ -91,6 +95,8 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
         percent: typeof percent === 'number' ? percent : null,
       },
       created_at: createdAt,
+      ...(context && typeof context === 'object' ? { context: context as MudrecContext } : {}),
+      ...(image ? { image } : {}),
       ...(source ? { source } : {}),
       ...(origin ? { origin } : {}),
     },
@@ -118,12 +124,71 @@ export const loadEntries = (): MudrecEntry[] => {
   }
 };
 
+const imageFrom = (value: unknown): MudrecImage | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const mime = pick(value, 'mime');
+  const data = pick(value, 'data');
+  const width = pick(value, 'width');
+  const height = pick(value, 'height');
+  const kind = pick(value, 'kind');
+  const alt = pick(value, 'alt');
+  const thumb = pick(value, 'thumb');
+  if (mime !== 'image/jpeg' || typeof data !== 'string' || !data) return undefined;
+  if (kind !== 'page' && kind !== 'figure' && kind !== 'region') return undefined;
+  if (typeof width !== 'number' || typeof height !== 'number') return undefined;
+  return {
+    mime,
+    data,
+    width,
+    height,
+    kind,
+    ...(typeof alt === 'string' && alt ? { alt } : {}),
+    ...(typeof thumb === 'string' && thumb ? { thumb } : {}),
+  };
+};
+
+/** В очереди картинка нужна целиком. Уже отправленные храним только свежие. */
+export const entriesForStorage = (entries: MudrecEntry[]): MudrecEntry[] => {
+  let kept = 0;
+  return entries.slice(0, HISTORY_LIMIT).map((entry) => {
+    if (!entry.request.image?.data) return entry;
+    if (entry.delivery === 'queued') return entry;
+    if (kept < STORED_IMAGES) {
+      kept += 1;
+      const thumb = entry.request.image.thumb;
+      if (!thumb) return entry;
+      return {
+        ...entry,
+        request: {
+          ...entry.request,
+          image: { ...entry.request.image, data: thumb, thumb: undefined },
+        },
+      };
+    }
+    const { image: _image, ...request } = entry.request;
+    return { ...entry, request };
+  });
+};
+
 export const saveEntries = (entries: MudrecEntry[]): void => {
-  const trimmed = entries.slice(0, HISTORY_LIMIT);
-  const raw = JSON.stringify(trimmed);
+  const trimmed = entriesForStorage(entries);
   const store = bucket();
-  if (store) store.setItem(HISTORY_KEY, raw);
-  else memory.history = raw;
+  const write = (value: MudrecEntry[]) => {
+    const raw = JSON.stringify(value);
+    if (store) store.setItem(HISTORY_KEY, raw);
+    else memory.history = raw;
+  };
+  try {
+    write(trimmed);
+  } catch {
+    write(
+      trimmed.map((entry) => {
+        if (!entry.request.image) return entry;
+        const { image: _image, ...request } = entry.request;
+        return { ...entry, request };
+      }),
+    );
+  }
 };
 
 export const loadRelayUrl = (): string => {

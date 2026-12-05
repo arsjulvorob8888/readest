@@ -70,6 +70,7 @@ describe('ImageContextMenu (#6558)', () => {
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Copy Image',
       'Save Image',
+      'Спросить Мудреца про изображение',
     ]);
   });
 
@@ -109,6 +110,19 @@ describe('ImageContextMenu (#6558)', () => {
     });
   });
 
+  test('asks the mentor about the image with the same commands', async () => {
+    render(<ImageContextMenu bookKey='book-1' />);
+    await openMenu();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Спросить Мудреца про изображение'));
+    });
+    expect(dispatch).toHaveBeenCalledWith('mudrec-ask-image', {
+      bookKey: 'book-1',
+      getImage,
+      alt: '',
+    });
+  });
+
   test('saves an untyped image under the format its bytes show', async () => {
     // a comic page from a CBZ: the zip loader leaves its blob untyped
     getImage.mockResolvedValueOnce(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])]));
@@ -145,6 +159,7 @@ describe('ImageContextMenu (#6558)', () => {
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Save Image',
       'Share Image',
+      'Спросить Мудреца про изображение',
     ]);
     await act(async () => {
       fireEvent.click(screen.getByText('Share Image'));

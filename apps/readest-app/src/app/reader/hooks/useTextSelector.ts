@@ -44,6 +44,7 @@ import {
   toDocPoint,
   toWindowPoint,
 } from '../utils/crossDocSelection';
+import { imageCaption, svgBlobLoader } from '@/mudrec/image';
 import { toParentViewportPoint } from '../utils/annotatorUtil';
 import {
   detectMediaTarget,
@@ -807,10 +808,17 @@ export const useTextSelector = (
       window.postMessage({ type: 'iframe-open-media', bookKey, ...media }, '*');
       return true;
     }
-    const getImage = getContextMenuImage(event);
+    const alt = imageCaption(event.target);
+    const getImage = getContextMenuImage(event) ?? svgBlobLoader(event.target);
     if (!getImage) return false;
     const { x, y } = toParentViewportPoint(doc, clientX, clientY);
-    eventDispatcher.dispatch('image-context-menu', { bookKey, getImage, x, y });
+    eventDispatcher.dispatch('image-context-menu', {
+      bookKey,
+      getImage,
+      x,
+      y,
+      ...(alt ? { alt } : {}),
+    });
     return true;
   };
 

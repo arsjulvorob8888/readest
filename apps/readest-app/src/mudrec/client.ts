@@ -1,4 +1,5 @@
 import { RELAY_DOWN_MESSAGE } from './messages';
+import { imageForWire } from './payload';
 import { isRetryableStatus, MudrecRelayError, relayEndpoint } from './relayUrl';
 import type { MudrecAnswer, MudrecCommandRequest, MudrecStatus } from './types';
 import { MUDREC_STATUSES } from './types';
@@ -54,10 +55,13 @@ export const postCommand = async (
   assertNoSecretHeaders(headers);
   let response: RelayResponse;
   try {
+    const wire = request.image?.thumb
+      ? { ...request, image: imageForWire(request.image) }
+      : request;
     response = await fetchImpl(relayEndpoint(baseUrl, '/command'), {
       method: 'POST',
       headers,
-      body: JSON.stringify(request),
+      body: JSON.stringify(wire),
     });
   } catch {
     throw new MudrecRelayError(RELAY_DOWN_MESSAGE, 0, true);

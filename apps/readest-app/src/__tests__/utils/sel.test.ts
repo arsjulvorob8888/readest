@@ -555,6 +555,21 @@ describe('sel utilities', () => {
       document.body.removeChild(container);
     });
 
+    it('reads every paragraph of a selection that lives in another document', async () => {
+      const { getTextFromRange } = await import('@/utils/sel');
+      const doc = document.implementation.createHTMLDocument('book');
+      doc.body.innerHTML = '<p>и поэто</p><p>му дальше по письму</p>';
+      const range = doc.createRange();
+      range.setStart(doc.body.querySelectorAll('p')[0]!.firstChild!, 0);
+      range.setEnd(doc.body.querySelectorAll('p')[1]!.firstChild!, 2);
+      expect(getTextFromRange(range)).toBe('и поэто\nму');
+      const only = doc.createRange();
+      const node = doc.body.querySelectorAll('p')[0]!.firstChild as Text;
+      only.setStart(node, 2);
+      only.setEnd(node, node.data.length);
+      expect(getTextFromRange(only)).toBe('поэто');
+    });
+
     it('should insert a newline for explicit <br> in HTML content', async () => {
       const { getTextFromRange } = await import('@/utils/sel');
       const container = document.createElement('div');

@@ -113,6 +113,8 @@ import {
   removeGlobalAnnotationOverlays,
 } from '../../utils/globalAnnotations';
 import { annotationToolButtons } from './AnnotationTools';
+import { buildMudrecContext } from '@/mudrec/context';
+import { capturePageImage } from '@/mudrec/image';
 import { locationFromReader } from '@/mudrec/payload';
 import { copyBelongsToMudrecCard } from '@/mudrec/selection';
 import MudrecComposer from '@/mudrec/ui/MudrecComposer';
@@ -305,6 +307,10 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const [showProofreadPopup, setShowProofreadPopup] = useState(false);
   const [showMudrec, setShowMudrec] = useState(false);
   const [mudrecSource, setMudrecSource] = useState<'menu' | 'palette'>('menu');
+  const [figureAsk, setFigureAsk] = useState<{
+    getImage: () => Promise<Blob>;
+    alt: string;
+  } | null>(null);
   const [trianglePosition, setTrianglePosition] = useState<Position>();
   const [annotPopupPosition, setAnnotPopupPosition] = useState<Position>();
   // The side of the tapped word the footnote popup took, when one is open: a
@@ -3113,6 +3119,22 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     },
   ];
 
+  useEffect(() => {
+    const onAskImage = (event: CustomEvent) => {
+      const detail = event.detail as {
+        bookKey?: string;
+        getImage?: () => Promise<Blob>;
+        alt?: string;
+      };
+      if (detail.bookKey !== bookKey || !detail.getImage) return;
+      setFigureAsk({ getImage: detail.getImage, alt: detail.alt?.trim() ?? '' });
+      setMudrecSource('menu');
+      setShowMudrec(true);
+    };
+    eventDispatcher.on('mudrec-ask-image', onAskImage);
+    return () => eventDispatcher.off('mudrec-ask-image', onAskImage);
+  }, [bookKey]);
+
   const readingProgress = getBookProgress(bookKey);
   const mudrecLocation = locationFromReader({
     cfi: selection?.cfi,
@@ -3178,17 +3200,60 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   return (
     <div ref={containerRef} role='toolbar' tabIndex={-1}>
       <MudrecSync />
-      {showMudrec && selection?.text && (
+      {showMudrec && (selection?.text || figureAsk) && (
         <MudrecComposer
-          quote={selection.text}
-          range={selection.range}
+          quote={figureAsk ? figureAsk.alt : (selection?.text ?? '')}
+          range={figureAsk ? null : selection?.range}
           book={{
             title: bookData.book?.title ?? '',
             author: bookData.book?.author ?? '',
           }}
           location={mudrecLocation}
           source={mudrecSource}
-          onClose={() => setShowMudrec(false)}
+          figure={figureAsk}
+          gather={() =>
+            buildMudrecContext({
+              range: figureAsk ? null : (selection?.range ?? null),
+              ranges: figureAsk
+                ? []
+                : (selection?.segments?.map((segment) => segment.range) ??
+                  (selection?.range ? [selection.range] : [])),
+              quote: figureAsk ? figureAsk.alt : (selection?.text ?? ''),
+              toc: bookData.bookDoc?.toc,
+              cfi:
+                (figureAsk ? readingProgress?.location : selection?.cfi) ||
+                readingProgress?.location,
+              sectionLabel: readingProgress?.sectionLabel,
+              compareCfi: (item, target) => {
+                try {
+                  return CFI.compare(item, target);
+                } catch {
+                  return 1;
+                }
+              },
+              page: mudrecLocation.page,
+              totalPages: readingProgress?.pageinfo?.total ?? bookData.book?.progress?.[1] ?? null,
+              percent: mudrecLocation.percent,
+              sectionIndex: readingProgress?.index ?? readingProgress?.section?.current ?? null,
+              book: bookData.book,
+              metadata: bookData.bookDoc?.metadata,
+              notes: bookData.config?.booknotes,
+            })
+          }
+          capturePage={() =>
+            capturePageImage({
+              doc:
+                (figureAsk ? readingProgress?.range : selection?.range)?.startContainer
+                  .ownerDocument ?? readingProgress?.range?.startContainer.ownerDocument,
+              sectionIndex: selection?.index ?? readingProgress?.index,
+              getPageThumbnail: bookData.bookDoc?.getPageThumbnail,
+              alt: figureAsk?.alt,
+            })
+          }
+          onClose={() => {
+            setShowMudrec(false);
+            setFigureAsk(null);
+          }}
         />
       )}
       <PageTurnHint bookKey={bookKey} contentInsets={contentInsets} hint={turnHint} />

@@ -6,14 +6,23 @@ import './mudrec.css';
 
 import { eventDispatcher } from '@/utils/event';
 import { MUDREC_COMMANDS, type MudrecCommandId } from '../commands';
+import { encodeBlob } from '../image';
 import { parseTags } from '../payload';
 import { useMudrecStore } from '../store';
 import type {
   MudrecAnswerOrigin,
   MudrecBookRef,
+  MudrecContext,
+  MudrecImage,
   MudrecLocation,
   MudrecSelectionInput,
 } from '../types';
+
+export interface MudrecFigure {
+  alt: string;
+  getImage?: () => Promise<Blob>;
+  image?: MudrecImage;
+}
 
 export interface MudrecComposerProps {
   quote: string;
@@ -25,6 +34,9 @@ export interface MudrecComposerProps {
   origin?: MudrecAnswerOrigin;
   onClose: () => void;
   onSubmit?: (input: MudrecSelectionInput) => Promise<{ ok: boolean; message?: string }>;
+  gather?: () => { quote?: string; context?: MudrecContext };
+  capturePage?: () => Promise<MudrecImage | undefined>;
+  figure?: MudrecFigure | null;
   /** Копирует текущую цитату. В меню книги пункт не нужен — там своя кнопка. */
   onCopy?: () => void | Promise<void>;
 }
@@ -47,6 +59,9 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   origin,
   onClose,
   onSubmit,
+  gather,
+  capturePage,
+  figure,
   onCopy,
 }) => {
   const submitStore = useMudrecStore((state) => state.submit);
@@ -54,26 +69,68 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   const [thought, setThought] = useState('');
   const [tags, setTags] = useState('');
   const [sending, setSending] = useState(false);
+  const [attachPage, setAttachPage] = useState(false);
   const [activeId, setActiveId] = useState<MudrecCommandId | null>(null);
   const thoughtRef = useRef(thought);
   const tagsRef = useRef(tags);
+  const attachRef = useRef(attachPage);
   const quoteRef = useRef(quote);
   const originRef = useRef(origin);
+  const bookRef = useRef(book);
+  const locationRef = useRef(location);
+  const gatherRef = useRef(gather);
+  const captureRef = useRef(capturePage);
+  const figureRef = useRef(figure);
   thoughtRef.current = thought;
   tagsRef.current = tags;
+  attachRef.current = attachPage;
   quoteRef.current = quote;
   originRef.current = origin;
+  bookRef.current = book;
+  locationRef.current = location;
+  gatherRef.current = gather;
+  captureRef.current = capturePage;
+  figureRef.current = figure;
 
   const send = async (command: MudrecCommandId) => {
     if (sending) return;
     setSending(true);
+    let prepared: { quote?: string; context?: MudrecContext } = {};
+    try {
+      prepared = gatherRef.current?.() ?? {};
+    } catch {
+      prepared = {};
+    }
+    const asked = figureRef.current;
+    let image = asked?.image;
+    try {
+      if (!image && asked?.getImage) {
+        image = await encodeBlob(await asked.getImage(), 'figure', asked.alt);
+      }
+    } catch {
+      // Файл картинки не обязателен: команда уйдёт без него.
+    }
+    if (attachRef.current) {
+      try {
+        const page = await captureRef.current?.();
+        if (page) image = page;
+      } catch {
+        // Скрин не обязателен: запрос уйдёт без него.
+      }
+    }
+    const here = locationRef.current;
     const input: MudrecSelectionInput = {
       command,
-      quote: quoteRef.current,
+      quote: (prepared.quote ?? quoteRef.current).trim(),
       thought: thoughtRef.current,
       tags: parseTags(tagsRef.current),
-      book,
-      location,
+      book: bookRef.current,
+      location: {
+        ...here,
+        chapter: here.chapter || prepared.context?.chapter || '',
+      },
+      ...(prepared.context ? { context: prepared.context } : {}),
+      ...(image ? { image } : {}),
       ...(originRef.current ? { origin: originRef.current } : {}),
     };
     try {
@@ -86,6 +143,12 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
         });
       }
       onClose();
+    } catch (error) {
+      eventDispatcher.dispatch('toast', {
+        type: 'warning',
+        message: error instanceof Error ? error.message : 'Не удалось отправить',
+        timeout: 4000,
+      });
     } finally {
       setSending(false);
     }
@@ -234,6 +297,17 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
             {command.label}
           </button>
         ))}
+        {figure && <p className='mudrec-hint'>К запросу приложено изображение</p>}
+        <label className='mudrec-attach'>
+          <input
+            type='checkbox'
+            checked={attachPage}
+            data-testid='mudrec-attach-page'
+            aria-label='Приложить скрин страницы'
+            onChange={(event) => setAttachPage(event.target.checked)}
+          />
+          Приложить скрин страницы
+        </label>
         <div className='mudrec-fields'>
           <textarea
             value={thought}

@@ -9,6 +9,8 @@ interface ImageMenuProps {
   getImage: () => Promise<Blob>;
   position: { x: number; y: number };
   onClose: () => void;
+  bookKey?: string;
+  alt?: string;
 }
 
 /**
@@ -17,7 +19,13 @@ interface ImageMenuProps {
  * without error but never puts it on the system clipboard, so Android offers
  * Share Image in its place (#6574).
  */
-export const ImageMenu: React.FC<ImageMenuProps> = ({ getImage, position, onClose }) => {
+export const ImageMenu: React.FC<ImageMenuProps> = ({
+  getImage,
+  position,
+  onClose,
+  bookKey,
+  alt,
+}) => {
   const _ = useTranslation();
   const { appService } = useEnv();
 
@@ -88,6 +96,14 @@ export const ImageMenu: React.FC<ImageMenuProps> = ({ getImage, position, onClos
     }
   };
 
+  const askMentor = () => {
+    if (!bookKey) return;
+    void eventDispatcher.dispatch('mudrec-ask-image', { bookKey, getImage, alt: alt ?? '' });
+  };
+  const mentor = bookKey
+    ? [{ text: _('Спросить Мудреца про изображение'), action: askMentor }]
+    : [];
+
   return (
     <BookContextMenuPopup
       position={position}
@@ -96,10 +112,12 @@ export const ImageMenu: React.FC<ImageMenuProps> = ({ getImage, position, onClos
           ? [
               { text: _('Save Image'), action: saveImage },
               { text: _('Share Image'), action: shareImage },
+              ...mentor,
             ]
           : [
               { text: _('Copy Image'), action: copyImage },
               { text: _('Save Image'), action: saveImage },
+              ...mentor,
             ]
       }
       onClose={onClose}
@@ -113,18 +131,18 @@ export const ImageMenu: React.FC<ImageMenuProps> = ({ getImage, position, onClos
  * webview's own menu.
  */
 const ImageContextMenu: React.FC<{ bookKey: string }> = ({ bookKey }) => {
-  const [menu, setMenu] = useState<Omit<ImageMenuProps, 'onClose'> | null>(null);
+  const [menu, setMenu] = useState<Omit<ImageMenuProps, 'onClose' | 'bookKey'> | null>(null);
 
   useEffect(() => {
     const handleImageMenu = (event: CustomEvent) => {
-      const { bookKey: key, getImage, x, y } = event.detail;
-      if (key === bookKey) setMenu({ getImage, position: { x, y } });
+      const { bookKey: key, getImage, x, y, alt } = event.detail;
+      if (key === bookKey) setMenu({ getImage, position: { x, y }, alt });
     };
     eventDispatcher.on('image-context-menu', handleImageMenu);
     return () => eventDispatcher.off('image-context-menu', handleImageMenu);
   }, [bookKey]);
 
-  return menu && <ImageMenu {...menu} onClose={() => setMenu(null)} />;
+  return menu && <ImageMenu {...menu} bookKey={bookKey} onClose={() => setMenu(null)} />;
 };
 
 export default ImageContextMenu;
