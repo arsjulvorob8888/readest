@@ -10,6 +10,7 @@ import {
   contextByteSize,
   fitContext,
   guessAuthor,
+  joinHyphenBreaks,
   recentHighlights,
   repairQuote,
   takeParagraphs,
@@ -216,6 +217,12 @@ describe('сбор context', () => {
     expect(built.context?.chapter).toBeUndefined();
     expect(built.context?.book_meta?.title).toBe('Книга');
     expect(built.context?.book_meta?.publisher).toBe('Издательство');
+  });
+
+  it('склеивает перенос за линейное время, без перебора одних переводов строк', () => {
+    expect(joinHyphenBreaks('и поэто-\nму')).toBe('и поэтому');
+    expect(joinHyphenBreaks(`и поэто-${'\n'.repeat(40)}му`)).toBe('и поэтому');
+    expect(joinHyphenBreaks(`и поэто-${'\n'.repeat(40)} Му`)).toBe(`и поэто-${'\n'.repeat(40)} Му`);
   });
 
   it('дописывает слово, оборванное переносом на дефисе', () => {

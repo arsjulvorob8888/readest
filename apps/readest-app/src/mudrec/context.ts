@@ -340,7 +340,7 @@ export const tocLabels = (
 const compact = (text: string) => text.replace(/\s+/g, '');
 
 export const joinHyphenBreaks = (text: string): string =>
-  text.replace(/(\p{L})[-\u2010\u00AD](?:\r?\n|\s)+(\p{Ll})/gu, '$1$2').replace(/\u00AD/g, '');
+  text.replace(/(\p{L})[-\u2010\u00AD]\s+(\p{Ll})/gu, '$1$2').replace(/\u00AD/g, '');
 
 const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'rt']);
 
