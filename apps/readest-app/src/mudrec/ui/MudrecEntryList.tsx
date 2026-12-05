@@ -37,6 +37,7 @@ export const MudrecEntryList: React.FC<{
         <li
           key={entry.request.request_id}
           data-testid='mudrec-entry'
+          data-request-id={entry.request.request_id}
           data-status={entry.status}
           className='mudrec-card'
         >
@@ -46,7 +47,9 @@ export const MudrecEntryList: React.FC<{
               <span className='mudrec-badge'>{STATUS_LABEL[entry.status]}</span>
             )}
           </div>
-          <blockquote className='mudrec-quote'>«{entry.request.quote}»</blockquote>
+          <blockquote className='mudrec-quote mudrec-selectable' data-mudrec-selectable=''>
+            «{entry.request.quote}»
+          </blockquote>
           {entry.status === 'pending' && (
             <div className='mudrec-waiting'>
               <i className='mudrec-dot' aria-hidden />
@@ -67,7 +70,7 @@ export const MudrecEntryList: React.FC<{
             </p>
           )}
           {entry.answer && (
-            <div className='mudrec-answer'>
+            <div className='mudrec-answer mudrec-selectable' data-mudrec-selectable=''>
               <SafeMarkdown source={entry.answer} />
             </div>
           )}

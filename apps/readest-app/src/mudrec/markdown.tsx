@@ -58,7 +58,16 @@ type Block =
   | { type: 'p'; text: string }
   | { type: 'quote'; text: string }
   | { type: 'ul'; items: string[] }
-  | { type: 'ol'; items: string[] };
+  | { type: 'ol'; start: number; items: string[] };
+
+const ORDERED_ITEM = /^(\d+)\.\s+(.*)$/;
+
+const orderedItem = (line: string): { number: number; text: string } | null => {
+  const match = ORDERED_ITEM.exec(line);
+  const raw = match?.[1];
+  if (!raw) return null;
+  return { number: Number.parseInt(raw, 10), text: match?.[2] ?? '' };
+};
 
 const parseBlocks = (source: string): Block[] => {
   const blocks: Block[] = [];
@@ -94,13 +103,28 @@ const parseBlocks = (source: string): Block[] => {
       blocks.push({ type: 'ul', items });
       continue;
     }
-    if (/^\d+\.\s+/.test(line)) {
-      const items: string[] = [];
-      while (index < lines.length && /^\d+\.\s+/.test(lines[index] ?? '')) {
-        items.push((lines[index] ?? '').replace(/^\d+\.\s+/, ''));
-        index += 1;
+    const ordered = orderedItem(line);
+    if (ordered) {
+      const start = ordered.number;
+      const items = [ordered.text];
+      index += 1;
+      while (index < lines.length) {
+        const current = lines[index] ?? '';
+        const nextItem = orderedItem(current);
+        if (nextItem) {
+          items.push(nextItem.text);
+          index += 1;
+          continue;
+        }
+        if (current.trim()) break;
+        // Пустая строка между «1.» и «2.» не начинает новый список: иначе каждый
+        // <ol> снова считает с единицы.
+        let look = index + 1;
+        while (look < lines.length && !(lines[look] ?? '').trim()) look += 1;
+        if (!orderedItem(lines[look] ?? '')) break;
+        index = look;
       }
-      blocks.push({ type: 'ol', items });
+      blocks.push({ type: 'ol', start, items });
       continue;
     }
     const paragraph: string[] = [line];
@@ -155,17 +179,22 @@ export const SafeMarkdown: React.FC<{ source: string }> = ({ source }) => {
             </blockquote>
           );
         }
-        if (block.type === 'ul' || block.type === 'ol') {
-          const List = block.type === 'ul' ? 'ul' : 'ol';
+        if (block.type === 'ul') {
           return (
-            <List
-              key={key}
-              className={block.type === 'ul' ? 'list-disc ps-5' : 'list-decimal ps-5'}
-            >
+            <ul key={key} className='list-disc ps-5'>
               {block.items.map((item, itemIndex) => (
                 <li key={`${key}-${itemIndex}`}>{renderInline(item, `${key}-${itemIndex}`)}</li>
               ))}
-            </List>
+            </ul>
+          );
+        }
+        if (block.type === 'ol') {
+          return (
+            <ol key={key} start={block.start} className='list-decimal ps-5'>
+              {block.items.map((item, itemIndex) => (
+                <li key={`${key}-${itemIndex}`}>{renderInline(item, `${key}-${itemIndex}`)}</li>
+              ))}
+            </ol>
           );
         }
         return <p key={key}>{renderInline(block.text, key)}</p>;

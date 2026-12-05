@@ -13,6 +13,12 @@ export interface MudrecLocation {
   percent: number | null;
 }
 
+/** Фрагмент взят из карточки ответа, а не со страницы книги. */
+export interface MudrecAnswerOrigin {
+  command: string;
+  quote: string;
+}
+
 export interface MudrecCommandRequest {
   request_id: string;
   command: string;
@@ -22,6 +28,13 @@ export interface MudrecCommandRequest {
   book: MudrecBookRef;
   location: MudrecLocation;
   created_at: string;
+  /**
+   * Только запрос из карточки. Книжный запрос это поле не шлёт.
+   * Реле, которое поле не знает, может его отбросить: пометка дублируется тегом.
+   */
+  source?: 'mentor-answer';
+  /** Команда и цитата родительской карточки. */
+  origin?: MudrecAnswerOrigin;
 }
 
 export type MudrecStatus = 'pending' | 'answered' | 'diary' | 'error';
@@ -49,6 +62,8 @@ export interface MudrecSelectionInput {
   tags: string[];
   book: MudrecBookRef;
   location: MudrecLocation;
+  /** Есть только у выделения внутри карточки ответа. */
+  origin?: MudrecAnswerOrigin;
 }
 
 export const MUDREC_STATUSES: readonly MudrecStatus[] = ['pending', 'answered', 'diary', 'error'];

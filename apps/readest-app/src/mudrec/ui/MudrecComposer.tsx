@@ -8,16 +8,25 @@ import { eventDispatcher } from '@/utils/event';
 import { MUDREC_COMMANDS, type MudrecCommandId } from '../commands';
 import { parseTags } from '../payload';
 import { useMudrecStore } from '../store';
-import type { MudrecBookRef, MudrecLocation, MudrecSelectionInput } from '../types';
+import type {
+  MudrecAnswerOrigin,
+  MudrecBookRef,
+  MudrecLocation,
+  MudrecSelectionInput,
+} from '../types';
 
 export interface MudrecComposerProps {
   quote: string;
   range?: Range | null;
   book: MudrecBookRef;
   location: MudrecLocation;
-  source: 'menu' | 'palette';
+  source: 'menu' | 'palette' | 'card';
+  /** Родительская карточка, если цитата взята из её ответа. */
+  origin?: MudrecAnswerOrigin;
   onClose: () => void;
   onSubmit?: (input: MudrecSelectionInput) => Promise<{ ok: boolean; message?: string }>;
+  /** Копирует текущую цитату. В меню книги пункт не нужен — там своя кнопка. */
+  onCopy?: () => void | Promise<void>;
 }
 
 const COMMAND_DIGIT_COUNT = Math.min(MUDREC_COMMANDS.length, 9);
@@ -35,8 +44,10 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   book,
   location,
   source,
+  origin,
   onClose,
   onSubmit,
+  onCopy,
 }) => {
   const submitStore = useMudrecStore((state) => state.submit);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -46,19 +57,24 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   const [activeId, setActiveId] = useState<MudrecCommandId | null>(null);
   const thoughtRef = useRef(thought);
   const tagsRef = useRef(tags);
+  const quoteRef = useRef(quote);
+  const originRef = useRef(origin);
   thoughtRef.current = thought;
   tagsRef.current = tags;
+  quoteRef.current = quote;
+  originRef.current = origin;
 
   const send = async (command: MudrecCommandId) => {
     if (sending) return;
     setSending(true);
     const input: MudrecSelectionInput = {
       command,
-      quote,
+      quote: quoteRef.current,
       thought: thoughtRef.current,
       tags: parseTags(tagsRef.current),
       book,
       location,
+      ...(originRef.current ? { origin: originRef.current } : {}),
     };
     try {
       const result = await (onSubmit ?? submitStore)(input);
@@ -172,6 +188,14 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onClose, sending]);
 
+  const keepSelection = (event: React.MouseEvent) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest('input, textarea, [contenteditable="true"]')) return;
+    // Клик по меню в том же документе, что и карточка, иначе снимает выделение.
+    event.preventDefault();
+  };
+
   return (
     <div
       ref={dialogRef}
@@ -181,6 +205,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       tabIndex={-1}
       data-testid='mudrec-composer'
       data-source={source}
+      onMouseDown={keepSelection}
       className='mudrec-menu fixed end-6 top-24 z-[80] flex max-h-[min(640px,calc(100vh-8rem))] flex-col overflow-hidden outline-none'
     >
       <h2 className='mudrec-kicker'>Мудрец</h2>
@@ -227,9 +252,21 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
           />
         </div>
         <p className='mudrec-hint'>Цифры 1–{COMMAND_DIGIT_COUNT} выбирают команду</p>
-        <button type='button' aria-label='Закрыть' className='mudrec-close' onClick={onClose}>
-          Закрыть
-        </button>
+        <div className='mudrec-actions'>
+          {onCopy && (
+            <button
+              type='button'
+              className='mudrec-close'
+              data-testid='mudrec-copy'
+              onClick={() => void onCopy()}
+            >
+              Копировать
+            </button>
+          )}
+          <button type='button' aria-label='Закрыть' className='mudrec-close' onClick={onClose}>
+            Закрыть
+          </button>
+        </div>
       </div>
     </div>
   );

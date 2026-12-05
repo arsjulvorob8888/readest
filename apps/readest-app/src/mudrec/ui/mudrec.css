@@ -87,8 +87,16 @@
   color: #9a7a4a;
 }
 
+.mudrec-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 0 8px 4px;
+}
+
 .mudrec-close {
-  margin: 0 8px 4px auto;
+  margin: 0;
   display: block;
   border: 0;
   background: transparent;
@@ -97,6 +105,15 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   cursor: pointer;
+}
+
+/* Панель читалки — select-none. Цитату и ответ можно выделить и копировать,
+   в том числе через контекстное меню WebView2. */
+.mudrec-selectable {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  user-select: text;
+  cursor: text;
 }
 
 .mudrec-panel {

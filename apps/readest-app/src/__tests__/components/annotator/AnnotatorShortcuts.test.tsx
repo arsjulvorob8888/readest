@@ -441,4 +441,28 @@ describe('Annotator popup shortcuts', () => {
     expect(excerpt!.id).toBe('ex-1');
     expect(excerpt!.updatedAt).toBeGreaterThan(ahead);
   });
+
+  test('Ctrl+C по тексту карточки Мудреца не подменяет копирование книги', async () => {
+    render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
+    await selectMainViewText('Getting short-term measures right is frustratingly complex.');
+
+    const card = document.createElement('p');
+    card.setAttribute('data-mudrec-selectable', '');
+    card.textContent = 'фрагмент ответа Мудреца';
+    document.body.append(card);
+    const range = document.createRange();
+    range.selectNodeContents(card);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+
+    let handled: boolean | undefined;
+    await act(async () => {
+      handled = h.actions?.['onCopySelection']?.();
+    });
+
+    expect(handled).toBe(false);
+    expect(h.writeTextToClipboard).not.toHaveBeenCalled();
+    card.remove();
+  });
 });
