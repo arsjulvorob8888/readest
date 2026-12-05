@@ -1,25 +1,57 @@
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-
-import { postCommand } from '@/mudrec/client';
-import { MUDREC_COMMANDS } from '@/mudrec/commands';
-import { RELAY_DOWN_MESSAGE, STATUS_LABEL } from '@/mudrec/messages';
-import { SafeMarkdown } from '@/mudrec/markdown';
-import { buildRequest, parseTags } from '@/mudrec/payload';
-import { applyAnswers, enqueueAndSend, retryQueued } from '@/mudrec/queue';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+import { loadShortcuts } from '@/helpers/shortcuts';
+import { fetchAnswers, postCommand, type RelayFetch } from '@/mudrec/client';
+import { MUDREC_COMMANDS } from '@/mudrec/commands';
+import { SafeMarkdown } from '@/mudrec/markdown';
+import {
+  ANSWER_LATE_MESSAGE,
+  ANSWER_WAIT_LIMIT_MS,
+  DEFAULT_RELAY_URL,
+  RELAY_DOWN_MESSAGE,
+  RELAY_UNREACHABLE_MESSAGE,
+  STATUS_LABEL,
+} from '@/mudrec/messages';
+import { buildRequest, parseTags } from '@/mudrec/payload';
+import {
+  applyAnswers,
+  enqueueAndSend,
+  hasMudrecWork,
+  pullAnswers,
+  retryQueued,
+} from '@/mudrec/queue';
 import { normalizeRelayUrl, relayEndpoint } from '@/mudrec/relayUrl';
-import { DEFAULT_RELAY_URL } from '@/mudrec/messages';
+import { useMudrecStore } from '@/mudrec/store';
 import type { MudrecEntry, MudrecSelectionInput } from '@/mudrec/types';
 import MudrecComposer from '@/mudrec/ui/MudrecComposer';
 import { MudrecEntryList } from '@/mudrec/ui/MudrecEntryList';
-import { loadShortcuts } from '@/helpers/shortcuts';
+import MudrecPanel from '@/mudrec/ui/MudrecPanel';
 import { createMockRelay } from './mockRelay';
+
+afterEach(() => {
+  cleanup();
+});
 
 const fixedNow = () => new Date('2026-12-04T20:00:00.000Z');
 const fixedId = () => '11111111-1111-4111-8111-111111111111';
+const RELAY = 'http://127.0.0.1:8765';
+
+const relayJson =
+  (body: unknown, status = 200): RelayFetch =>
+  async () => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  });
+
+const sentPending = (): MudrecEntry => ({
+  request: buildRequest(selection(), { now: fixedNow, requestId: fixedId }),
+  status: 'pending',
+  delivery: 'sent',
+});
 
 const selection = (
   command: MudrecSelectionInput['command'] = 'explain_simple',
@@ -126,7 +158,12 @@ describe('отображение ответа и экранирование', ()
         },
       ],
     )[0]!;
-    render(<MudrecEntryList entries={[pending, answered]} />);
+    render(
+      <MudrecEntryList
+        entries={[pending, answered]}
+        now={Date.parse('2026-12-04T20:00:00.000Z')}
+      />,
+    );
     expect(screen.getByText(STATUS_LABEL.pending)).toBeTruthy();
     expect(screen.getByText(STATUS_LABEL.answered)).toBeTruthy();
     expect(screen.getAllByText(answeredRequest.quote, { exact: false }).length).toBeGreaterThan(0);
@@ -181,6 +218,257 @@ describe('отображение ответа и экранирование', ()
     await waitFor(() => expect(sent[0]?.command).toBe('deepen'));
     expect(sent[0]?.thought).toBe('заметка');
     expect(sent[0]?.tags).toEqual(['тег']);
+  });
+});
+
+describe('старый формат ответов реле', () => {
+  it('переводит items с русскими статусами в answers', async () => {
+    const answers = await fetchAnswers(
+      RELAY,
+      '2026-12-05T08:00:00.000Z',
+      relayJson({
+        items: [
+          {
+            request_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            status: 'ждёт ответа',
+            answer: '',
+            updated_at: '2026-12-05T09:00:00.000Z',
+          },
+          {
+            request_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            status: 'ответ получен',
+            answer: 'Коротко: мера.',
+            updated_at: '2026-12-05T09:01:00.000Z',
+          },
+          {
+            request_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            status: 'записано в дневник',
+            answer: 'Легло в дневник.',
+            updated_at: '2026-12-05T09:02:00.000Z',
+          },
+          {
+            request_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+            status: 'ошибка',
+            answer: 'Не записалось.',
+            updated_at: '2026-12-05T09:03:00.000Z',
+          },
+        ],
+      }),
+    );
+    expect(answers).toEqual([
+      { request_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', status: 'pending' },
+      {
+        request_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        status: 'answered',
+        answer: 'Коротко: мера.',
+      },
+      {
+        request_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        status: 'diary',
+        answer: 'Легло в дневник.',
+      },
+      {
+        request_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+        status: 'error',
+        error: 'Не записалось.',
+      },
+    ]);
+  });
+
+  it('неизвестный статус старого формата становится error и не теряется', async () => {
+    const answers = await fetchAnswers(
+      RELAY,
+      '2026-12-05T08:00:00.000Z',
+      relayJson({
+        items: [
+          {
+            request_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+            status: 'принято',
+            answer: 'черновик',
+            updated_at: '2026-12-05T09:04:00.000Z',
+          },
+        ],
+      }),
+    );
+    expect(answers).toEqual([
+      {
+        request_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        status: 'error',
+        error: 'черновик',
+      },
+    ]);
+  });
+
+  it('основной конверт answers остаётся главным, если пришли оба', async () => {
+    const answers = await fetchAnswers(
+      RELAY,
+      '2026-12-05T08:00:00.000Z',
+      relayJson({
+        answers: [
+          {
+            request_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+            status: 'answered',
+            answer: 'новый',
+          },
+        ],
+        items: [
+          {
+            request_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+            status: 'ошибка',
+            answer: 'старый',
+            updated_at: '2026-12-05T09:05:00.000Z',
+          },
+        ],
+      }),
+    );
+    expect(answers).toEqual([
+      {
+        request_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+        status: 'answered',
+        answer: 'новый',
+      },
+    ]);
+  });
+
+  it('ответ в старом формате снимает ожидание с карточки', async () => {
+    const entry = sentPending();
+    const pulled = await pullAnswers(
+      [entry],
+      RELAY,
+      relayJson({
+        items: [
+          {
+            request_id: entry.request.request_id,
+            status: 'ответ получен',
+            answer: 'Вот разбор.',
+            updated_at: '2026-12-05T09:06:00.000Z',
+          },
+        ],
+      }),
+    );
+    expect(pulled).toEqual(
+      expect.objectContaining({
+        relayUnreachable: false,
+        entries: [expect.objectContaining({ status: 'answered', answer: 'Вот разбор.' })],
+      }),
+    );
+  });
+});
+
+describe('карточка не висит молча', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useMudrecStore.setState({
+      entries: [],
+      relayUrl: RELAY,
+      hydrated: false,
+      relayUnreachable: false,
+    });
+  });
+
+  it('держит порог ожидания в константе на 5 минут', () => {
+    expect(ANSWER_WAIT_LIMIT_MS).toBe(5 * 60 * 1000);
+  });
+
+  it('ровно через 5 минут всё ещё пишет «жду ответ…»', () => {
+    const entry = sentPending();
+    const now = Date.parse(entry.request.created_at) + ANSWER_WAIT_LIMIT_MS;
+    render(<MudrecEntryList entries={[entry]} now={now} />);
+    expect(screen.getByText(STATUS_LABEL.pending)).toBeTruthy();
+    expect(screen.queryByText(ANSWER_LATE_MESSAGE)).toBeNull();
+  });
+
+  it('дольше 5 минут пишет, что ответа нет, и опрос можно продолжать', () => {
+    const entry = sentPending();
+    const now = Date.parse(entry.request.created_at) + ANSWER_WAIT_LIMIT_MS + 1;
+    render(<MudrecEntryList entries={[entry]} now={now} />);
+    expect(screen.getByText(ANSWER_LATE_MESSAGE)).toBeTruthy();
+    expect(screen.queryByText(STATUS_LABEL.pending)).toBeNull();
+    expect(entry.status).toBe('pending');
+    expect(hasMudrecWork([entry])).toBe(true);
+  });
+
+  it('сетевая ошибка оставляет карточку в ожидании и просит проверить реле', async () => {
+    const relay = createMockRelay();
+    relay.down = true;
+    const entry = sentPending();
+    const pulled = await pullAnswers([entry], RELAY, relay.fetch);
+    expect(pulled).toEqual(
+      expect.objectContaining({
+        relayUnreachable: true,
+        entries: [expect.objectContaining({ status: 'pending', delivery: 'sent' })],
+      }),
+    );
+    expect(hasMudrecWork(pulled.entries)).toBe(true);
+    render(
+      <MudrecEntryList
+        entries={pulled.entries}
+        relayUnreachable
+        now={Date.parse(entry.request.created_at)}
+      />,
+    );
+    expect(screen.getByText(RELAY_UNREACHABLE_MESSAGE)).toBeTruthy();
+    expect(screen.queryByText(STATUS_LABEL.pending)).toBeNull();
+    expect(screen.queryByText(ANSWER_LATE_MESSAGE)).toBeNull();
+  });
+
+  it('ответ не 2xx тоже считается потерей связи', async () => {
+    const relay = createMockRelay();
+    relay.failStatus = 502;
+    const pulled = await pullAnswers([sentPending()], RELAY, relay.fetch);
+    expect(pulled).toEqual(expect.objectContaining({ relayUnreachable: true }));
+  });
+
+  it('после ответа карточка обновляется, даже если раньше связи не было', async () => {
+    const relay = createMockRelay();
+    const entry = sentPending();
+    relay.requests.push(entry.request);
+    relay.down = true;
+    const down = await pullAnswers([entry], RELAY, relay.fetch);
+    expect(down).toEqual(expect.objectContaining({ relayUnreachable: true }));
+
+    relay.down = false;
+    relay.answers = [
+      { request_id: entry.request.request_id, status: 'answered', answer: 'Готово.' },
+    ];
+    const up = await pullAnswers(down.entries, RELAY, relay.fetch);
+    expect(up.relayUnreachable).toBe(false);
+    expect(up.entries[0]).toMatchObject({ status: 'answered', answer: 'Готово.' });
+
+    render(<MudrecEntryList entries={up.entries} now={Date.parse(entry.request.created_at)} />);
+    expect(screen.getByText(STATUS_LABEL.answered)).toBeTruthy();
+    expect(screen.getByText('Готово.')).toBeTruthy();
+    expect(screen.queryByText(RELAY_UNREACHABLE_MESSAGE)).toBeNull();
+    expect(screen.queryByText(STATUS_LABEL.pending)).toBeNull();
+  });
+
+  it('панель показывает обрыв связи вместо вечного ожидания', async () => {
+    const entry = sentPending();
+    useMudrecStore.setState({
+      entries: [entry],
+      relayUrl: RELAY,
+      hydrated: true,
+      relayUnreachable: true,
+    });
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+    render(<MudrecPanel />);
+    expect(await screen.findByText(RELAY_UNREACHABLE_MESSAGE)).toBeTruthy();
+    expect(screen.queryByText(STATUS_LABEL.pending)).toBeNull();
+  });
+
+  it('опрос помечает реле недоступным и не снимает ожидание', async () => {
+    const entry = sentPending();
+    useMudrecStore.setState({
+      entries: [entry],
+      relayUrl: RELAY,
+      hydrated: true,
+      relayUnreachable: false,
+    });
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+    await useMudrecStore.getState().tick();
+    expect(useMudrecStore.getState().relayUnreachable).toBe(true);
+    expect(useMudrecStore.getState().entries[0]?.status).toBe('pending');
+    expect(hasMudrecWork(useMudrecStore.getState().entries)).toBe(true);
   });
 });
 

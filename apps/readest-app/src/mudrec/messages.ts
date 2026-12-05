@@ -17,3 +17,10 @@ export const STATUS_LABEL = {
 export const HISTORY_LIMIT = 200;
 
 export const POLL_INTERVAL_MS = 4000;
+
+/** Сколько ждать ответ, прежде чем карточка перестанет молча висеть на «жду ответ…». */
+export const ANSWER_WAIT_LIMIT_MS = 5 * 60 * 1000;
+
+export const ANSWER_LATE_MESSAGE = 'Ответа нет больше 5 минут';
+
+export const RELAY_UNREACHABLE_MESSAGE = 'Нет связи с реле — проверьте, запущено ли оно';

@@ -113,17 +113,22 @@ export const retryQueued = async (
   return next;
 };
 
+export interface PullAnswersResult {
+  entries: MudrecEntry[];
+  relayUnreachable: boolean;
+}
+
 export const pullAnswers = async (
   entries: MudrecEntry[],
   relayUrl: string,
   fetchImpl?: RelayFetch,
-): Promise<MudrecEntry[]> => {
+): Promise<PullAnswersResult> => {
   const since = pendingSince(entries);
-  if (!since) return entries;
+  if (!since) return { entries, relayUnreachable: false };
   try {
     const answers = await fetchAnswers(relayUrl, since, fetchImpl);
-    return applyAnswers(entries, answers);
+    return { entries: applyAnswers(entries, answers), relayUnreachable: false };
   } catch {
-    return entries;
+    return { entries, relayUnreachable: true };
   }
 };

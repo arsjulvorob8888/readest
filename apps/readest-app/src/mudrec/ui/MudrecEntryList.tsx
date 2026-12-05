@@ -1,12 +1,29 @@
 import React from 'react';
 
-import { STATUS_LABEL } from '../messages';
+import {
+  ANSWER_LATE_MESSAGE,
+  ANSWER_WAIT_LIMIT_MS,
+  RELAY_UNREACHABLE_MESSAGE,
+  STATUS_LABEL,
+} from '../messages';
 import { SafeMarkdown } from '../markdown';
 import type { MudrecEntry } from '../types';
 
 import './mudrec.css';
 
-export const MudrecEntryList: React.FC<{ entries: MudrecEntry[] }> = ({ entries }) => {
+const pendingCaption = (entry: MudrecEntry, now: number, relayUnreachable: boolean): string => {
+  if (entry.delivery !== 'sent') return STATUS_LABEL.pending;
+  if (relayUnreachable) return RELAY_UNREACHABLE_MESSAGE;
+  const created = Date.parse(entry.request.created_at);
+  if (Number.isFinite(created) && now - created > ANSWER_WAIT_LIMIT_MS) return ANSWER_LATE_MESSAGE;
+  return STATUS_LABEL.pending;
+};
+
+export const MudrecEntryList: React.FC<{
+  entries: MudrecEntry[];
+  now?: number;
+  relayUnreachable?: boolean;
+}> = ({ entries, now = Date.now(), relayUnreachable = false }) => {
   if (entries.length === 0) {
     return (
       <p className='mudrec-hint' style={{ padding: '24px 16px' }}>
@@ -33,7 +50,7 @@ export const MudrecEntryList: React.FC<{ entries: MudrecEntry[] }> = ({ entries 
           {entry.status === 'pending' && (
             <div className='mudrec-waiting'>
               <i className='mudrec-dot' aria-hidden />
-              {STATUS_LABEL.pending}
+              <span>{pendingCaption(entry, now, relayUnreachable)}</span>
             </div>
           )}
           {entry.request.thought && (
