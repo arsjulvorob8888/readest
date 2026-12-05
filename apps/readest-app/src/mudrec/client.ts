@@ -46,11 +46,19 @@ const readErrorMessage = async (response: RelayResponse, fallback: string): Prom
   return fallback;
 };
 
+const readJson = async (response: RelayResponse): Promise<unknown> => {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+};
+
 export const postCommand = async (
   baseUrl: string,
   request: MudrecCommandRequest,
   fetchImpl: RelayFetch = fetch as unknown as RelayFetch,
-): Promise<void> => {
+): Promise<unknown> => {
   const headers = { ...JSON_HEADERS };
   assertNoSecretHeaders(headers);
   let response: RelayResponse;
@@ -75,6 +83,33 @@ export const postCommand = async (
     );
     throw new MudrecRelayError(message, response.status, isRetryableStatus(response.status));
   }
+  return readJson(response);
+};
+
+export const fetchStatus = async (
+  baseUrl: string,
+  requestId: string,
+  fetchImpl: RelayFetch = fetch as unknown as RelayFetch,
+): Promise<unknown> => {
+  const headers = { accept: 'application/json' };
+  assertNoSecretHeaders(headers);
+  let response: RelayResponse;
+  try {
+    response = await fetchImpl(relayEndpoint(baseUrl, '/status', { id: requestId }), {
+      method: 'GET',
+      headers,
+    });
+  } catch {
+    throw new MudrecRelayError(RELAY_DOWN_MESSAGE, 0, true);
+  }
+  if (!response.ok) {
+    throw new MudrecRelayError(
+      RELAY_DOWN_MESSAGE,
+      response.status,
+      isRetryableStatus(response.status),
+    );
+  }
+  return readJson(response);
 };
 
 const isStatus = (value: unknown): value is MudrecStatus =>

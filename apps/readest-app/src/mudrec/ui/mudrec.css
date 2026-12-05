@@ -241,6 +241,28 @@
   font-weight: 600;
 }
 
+.mudrec-badge-queued,
+.mudrec-badge-bad {
+  text-transform: none;
+  letter-spacing: 0.01em;
+  white-space: normal;
+  text-align: right;
+  line-height: 1.35;
+  max-width: 16rem;
+}
+
+.mudrec-badge-queued {
+  color: #6d5310;
+  background: #f6e7bf;
+  border-color: #c9a227;
+}
+
+.mudrec-badge-bad {
+  color: #8a3a2a;
+  background: #f8e4dc;
+  border-color: #8a3a2a;
+}
+
 .mudrec-answer,
 .mudrec-markdown {
   font-size: 13px;
