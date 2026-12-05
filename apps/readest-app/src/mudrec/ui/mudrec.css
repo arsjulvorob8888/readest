@@ -160,15 +160,22 @@
 
 .mudrec-waiting {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   font-size: 14px;
+  line-height: 1.35;
   color: #8a6a3a;
+}
+
+.mudrec-waiting span {
+  min-width: 0;
 }
 
 .mudrec-dot {
   width: 7px;
   height: 7px;
+  margin-top: 0.4em;
+  flex: none;
   border-radius: 50%;
   background: #c9a227;
   animation: mudrec-pulse 1.2s ease-in-out infinite;

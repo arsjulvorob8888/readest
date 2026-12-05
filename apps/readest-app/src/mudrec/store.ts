@@ -10,6 +10,8 @@ interface MudrecState {
   entries: MudrecEntry[];
   relayUrl: string;
   hydrated: boolean;
+  /** Последний опрос GET /answers не удался. Не пишется в историю. */
+  relayUnreachable: boolean;
   hydrate: () => void;
   setRelayUrl: (url: string) => { ok: true; url: string } | { ok: false; message: string };
   resetRelayUrl: () => void;
@@ -21,6 +23,7 @@ export const useMudrecStore = create<MudrecState>((set, get) => ({
   entries: [],
   relayUrl: DEFAULT_RELAY_URL,
   hydrated: false,
+  relayUnreachable: false,
   hydrate: () => {
     if (get().hydrated) return;
     set({ entries: loadEntries(), relayUrl: loadRelayUrl(), hydrated: true });
@@ -46,17 +49,25 @@ export const useMudrecStore = create<MudrecState>((set, get) => ({
       entries: state.entries,
     });
     let entries = result.entries;
-    if (!result.message) entries = await pullAnswers(entries, state.relayUrl);
+    let relayUnreachable = state.relayUnreachable;
+    if (!result.message) {
+      const pulled = await pullAnswers(entries, state.relayUrl);
+      entries = pulled.entries;
+      relayUnreachable = pulled.relayUnreachable;
+    }
     saveEntries(entries);
-    set({ entries });
+    set({ entries, relayUnreachable });
     return { ok: !result.message, message: result.message };
   },
   tick: async () => {
     const state = get();
     let entries = await retryQueued(state.entries, state.relayUrl);
-    entries = await pullAnswers(entries, state.relayUrl);
-    if (JSON.stringify(entries) === JSON.stringify(state.entries)) return;
-    saveEntries(entries);
-    set({ entries });
+    const pulled = await pullAnswers(entries, state.relayUrl);
+    entries = pulled.entries;
+    const entriesChanged = JSON.stringify(entries) !== JSON.stringify(state.entries);
+    if (entriesChanged) saveEntries(entries);
+    if (entriesChanged || pulled.relayUnreachable !== state.relayUnreachable) {
+      set({ entries, relayUnreachable: pulled.relayUnreachable });
+    }
   },
 }));

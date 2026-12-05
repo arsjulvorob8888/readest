@@ -76,21 +76,48 @@ export const postCommand = async (
 const isStatus = (value: unknown): value is MudrecStatus =>
   typeof value === 'string' && (MUDREC_STATUSES as readonly string[]).includes(value);
 
+/** Старый контракт реле: русские подписи вместо pending/answered/diary/error. */
+const LEGACY_STATUS: Record<string, MudrecStatus> = {
+  'ждёт ответа': 'pending',
+  'ответ получен': 'answered',
+  'записано в дневник': 'diary',
+  ошибка: 'error',
+};
+
 const pick = (value: object, key: string): unknown => (value as { [key: string]: unknown })[key];
+
+const text = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length > 0 ? value : undefined;
+
+const normalizeStatus = (value: unknown): MudrecStatus | null => {
+  if (typeof value !== 'string' || value.length === 0) return null;
+  if (isStatus(value)) return value;
+  return LEGACY_STATUS[value] ?? 'error';
+};
 
 const parseAnswer = (value: unknown): MudrecAnswer | null => {
   if (!value || typeof value !== 'object') return null;
   const requestId = pick(value, 'request_id');
-  const status = pick(value, 'status');
-  if (typeof requestId !== 'string' || !isStatus(status)) return null;
-  const answer = pick(value, 'answer');
-  const error = pick(value, 'error');
-  return {
-    request_id: requestId,
-    status,
-    answer: typeof answer === 'string' ? answer : undefined,
-    error: typeof error === 'string' ? error : undefined,
-  };
+  const status = normalizeStatus(pick(value, 'status'));
+  if (typeof requestId !== 'string' || requestId.length === 0 || !status) return null;
+  const answer = text(pick(value, 'answer'));
+  const error = text(pick(value, 'error'));
+  if (status === 'error') {
+    const message = error ?? answer;
+    return message
+      ? { request_id: requestId, status, error: message }
+      : { request_id: requestId, status };
+  }
+  return answer ? { request_id: requestId, status, answer } : { request_id: requestId, status };
+};
+
+const answerList = (body: unknown): unknown[] => {
+  if (!body || typeof body !== 'object') return [];
+  const answers = pick(body, 'answers');
+  if (Array.isArray(answers)) return answers;
+  const items = pick(body, 'items');
+  if (Array.isArray(items)) return items;
+  return [];
 };
 
 export const fetchAnswers = async (
@@ -116,15 +143,7 @@ export const fetchAnswers = async (
       isRetryableStatus(response.status),
     );
   }
-  const body = await response.json();
-  if (
-    !body ||
-    typeof body !== 'object' ||
-    !Array.isArray((body as { answers?: unknown }).answers)
-  ) {
-    return [];
-  }
-  return (body as { answers: unknown[] }).answers.flatMap((item) => {
+  return answerList(await response.json()).flatMap((item) => {
     const answer = parseAnswer(item);
     return answer ? [answer] : [];
   });
