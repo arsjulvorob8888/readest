@@ -1131,35 +1131,21 @@ export const repairJumpedSelectionRange = (
   return repaired;
 };
 
-export const getTextFromRange = (range: Range, rejectTags: string[] = []): string => {
-  // pdf.js breaks every printed line with a <br>; rebuild paragraphs from the
-  // page geometry instead of emitting one line per line (#5814).
-  const textLayer = getPdfTextLayer(range);
-  if (textLayer) return getPdfTextFromRange(range, textLayer);
-
-  const clonedRange = range.cloneRange();
-  const fragment = clonedRange.cloneContents();
-  const walker = document.createTreeWalker(
-    fragment,
-    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-    {
-      acceptNode: (node) => {
-        const parent = node.parentElement;
-        if (rejectTags.includes(parent?.tagName.toLowerCase() || '')) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        return NodeFilter.FILTER_ACCEPT;
-      },
-    },
-  );
-
+const textFromWalker = (walker: TreeWalker, range: Range | null): string => {
   // Preserve explicit line and paragraph boundaries. Without this, adjacent
   // PDF lines or HTML paragraphs collapse into a single token.
   let text = '';
   let node: Node | null;
   while ((node = walker.nextNode())) {
     if (node.nodeType === Node.TEXT_NODE) {
-      text += (node as Text).nodeValue ?? '';
+      const data = (node as Text).nodeValue ?? '';
+      if (!range) {
+        text += data;
+      } else {
+        const start = node === range.startContainer ? range.startOffset : 0;
+        const end = node === range.endContainer ? range.endOffset : data.length;
+        if (end > start) text += data.slice(start, end);
+      }
     } else {
       const tagName = (node as Element).tagName.toLowerCase();
       if (tagName === 'p' && text && !text.endsWith('\n')) {
@@ -1169,8 +1155,74 @@ export const getTextFromRange = (range: Range, rejectTags: string[] = []): strin
       }
     }
   }
-
   return text;
+};
+
+const textFromClonedRange = (range: Range, rejectTags: string[]): string => {
+  const fragment = range.cloneRange().cloneContents();
+  const owner = fragment.ownerDocument ?? range.startContainer.ownerDocument ?? document;
+  const walker = owner.createTreeWalker(fragment, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (node) => {
+      const parent = node.parentElement;
+      if (rejectTags.includes(parent?.tagName.toLowerCase() || '')) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  return textFromWalker(walker, null);
+};
+
+// The book lives in an iframe. A TreeWalker created on the top document can
+// stop after the first text node, so a quote ends mid-word («и поэто»). Walk
+// the range in its own document and keep whichever extraction is longer.
+const textFromLiveRange = (range: Range, rejectTags: string[]): string => {
+  const root = range.commonAncestorContainer;
+  if (root.nodeType === Node.TEXT_NODE) {
+    const data = (root as Text).data;
+    const start = root === range.startContainer ? range.startOffset : 0;
+    const end = root === range.endContainer ? range.endOffset : data.length;
+    return end > start ? data.slice(start, end) : '';
+  }
+  const doc = root.ownerDocument ?? range.startContainer.ownerDocument ?? document;
+  const skip = new Set(['script', 'style', 'noscript', ...rejectTags]);
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (node) => {
+      const tag =
+        node.nodeType === Node.ELEMENT_NODE
+          ? (node as Element).tagName.toLowerCase()
+          : (node.parentElement?.tagName.toLowerCase() ?? '');
+      if (skip.has(tag)) return NodeFilter.FILTER_REJECT;
+      try {
+        return range.intersectsNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      } catch {
+        return NodeFilter.FILTER_REJECT;
+      }
+    },
+  });
+  return textFromWalker(walker, range);
+};
+
+export const getTextFromRange = (range: Range, rejectTags: string[] = []): string => {
+  // pdf.js breaks every printed line with a <br>; rebuild paragraphs from the
+  // page geometry instead of emitting one line per line (#5814).
+  const textLayer = getPdfTextLayer(range);
+  if (textLayer) return getPdfTextFromRange(range, textLayer);
+
+  let cloned = '';
+  try {
+    cloned = textFromClonedRange(range, rejectTags);
+  } catch {
+    cloned = '';
+  }
+  let live = '';
+  try {
+    live = textFromLiveRange(range, rejectTags);
+  } catch {
+    live = '';
+  }
+  const letters = (value: string) => value.replace(/\s+/g, '');
+  return letters(live).length > letters(cloned).length ? live : cloned;
 };
 
 const BLOCK_DISPLAY = /^(block|flex|grid|flow-root|list-item|table)/;

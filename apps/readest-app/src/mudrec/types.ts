@@ -5,6 +5,61 @@ export interface MudrecBookRef {
   author: string;
 }
 
+export interface MudrecBookMeta {
+  title?: string;
+  authors?: string[];
+  publisher?: string;
+  published?: string;
+  language?: string;
+  subjects?: string[];
+  description?: string;
+  identifiers?: string[];
+  series?: string;
+  series_index?: string;
+  translator?: string;
+  format?: string;
+  filename?: string;
+  author_guess?: string;
+  author_guess_reason?: 'empty' | 'matches_publisher';
+}
+
+export interface MudrecContextProgress {
+  page?: number;
+  total_pages?: number;
+  percent?: number;
+  /** Номер секции с единицы. */
+  section?: number;
+}
+
+export interface MudrecRecentHighlight {
+  quote: string;
+  note?: string;
+}
+
+/** Добавляется к запросу. Старые поля запроса не меняются. */
+export interface MudrecContext {
+  before?: string;
+  after?: string;
+  full_quote?: string;
+  chapter?: string;
+  toc_path?: string[];
+  section_heading?: string;
+  book_meta?: MudrecBookMeta;
+  progress?: MudrecContextProgress;
+  recent_highlights?: MudrecRecentHighlight[];
+}
+
+export interface MudrecImage {
+  mime: 'image/jpeg';
+  data: string;
+  width: number;
+  height: number;
+  kind: 'page' | 'figure' | 'region';
+  alt?: string;
+  /** Уменьшенная копия для карточки. В POST не уходит. */
+  thumb?: string;
+}
+
 /** `page` и `percent` есть всегда: число, либо null, если позиция неизвестна. */
 export interface MudrecLocation {
   cfi: string;
@@ -22,6 +77,8 @@ export interface MudrecCommandRequest {
   book: MudrecBookRef;
   location: MudrecLocation;
   created_at: string;
+  context?: MudrecContext;
+  image?: MudrecImage;
 }
 
 export type MudrecStatus = 'pending' | 'answered' | 'diary' | 'error';
@@ -49,6 +106,8 @@ export interface MudrecSelectionInput {
   tags: string[];
   book: MudrecBookRef;
   location: MudrecLocation;
+  context?: MudrecContext;
+  image?: MudrecImage;
 }
 
 export const MUDREC_STATUSES: readonly MudrecStatus[] = ['pending', 'answered', 'diary', 'error'];

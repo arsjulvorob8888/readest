@@ -219,6 +219,42 @@ describe('отображение ответа и экранирование', ()
     expect(sent[0]?.thought).toBe('заметка');
     expect(sent[0]?.tags).toEqual(['тег']);
   });
+
+  it('прикладывает скрин страницы и context, не блокируя команду', async () => {
+    const sent: MudrecSelectionInput[] = [];
+    render(
+      <MudrecComposer
+        quote='и поэто'
+        book={{ title: 'Письма', author: 'RIPOL classic' }}
+        location={{ cfi: 'epubcfi(/6/10)', chapter: '', page: 5, percent: 1.4 }}
+        source='menu'
+        onClose={() => {}}
+        gather={() => ({
+          quote: 'и поэтому',
+          context: { chapter: 'Письмо 12', before: 'до', after: 'после' },
+        })}
+        capturePage={async () => ({
+          mime: 'image/jpeg',
+          data: 'abc',
+          width: 20,
+          height: 10,
+          kind: 'page',
+          alt: 'страница',
+        })}
+        onSubmit={async (input) => {
+          sent.push(input);
+          return { ok: true };
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('mudrec-attach-page'));
+    fireEvent.click(screen.getAllByTestId('mudrec-command')[0]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.quote).toBe('и поэтому');
+    expect(sent[0]?.context?.chapter).toBe('Письмо 12');
+    expect(sent[0]?.image?.kind).toBe('page');
+    expect(sent[0]?.location.chapter).toBe('Письмо 12');
+  });
 });
 
 describe('старый формат ответов реле', () => {

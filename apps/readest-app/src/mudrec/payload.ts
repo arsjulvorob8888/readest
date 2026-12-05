@@ -1,5 +1,10 @@
 import { commandById } from './commands';
-import type { MudrecCommandRequest, MudrecLocation, MudrecSelectionInput } from './types';
+import type {
+  MudrecCommandRequest,
+  MudrecImage,
+  MudrecLocation,
+  MudrecSelectionInput,
+} from './types';
 
 const finiteOrNull = (value: number | null | undefined): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -39,10 +44,12 @@ export const buildRequest = (
   const command = commandById(input.command);
   if (!command) throw new Error('Неизвестная команда');
   const quote = input.quote.trim();
-  if (!quote) throw new Error('Нет выделенного текста');
+  const image = input.image?.data ? input.image : undefined;
+  if (!quote && !image) throw new Error('Нет выделенного текста');
   const requestId = deps?.requestId ?? (() => crypto.randomUUID());
   const now = deps?.now ?? (() => new Date());
-  return {
+  const chapter = (input.location.chapter || input.context?.chapter || '').trim();
+  const request: MudrecCommandRequest = {
     request_id: requestId(),
     command: command.label,
     quote,
@@ -54,10 +61,20 @@ export const buildRequest = (
     },
     location: {
       cfi: input.location.cfi ?? '',
-      chapter: input.location.chapter ?? '',
+      chapter,
       page: finiteOrNull(input.location.page),
       percent: finiteOrNull(input.location.percent),
     },
     created_at: now().toISOString(),
   };
+  if (input.context && Object.keys(input.context).length > 0) request.context = input.context;
+  if (image) request.image = image;
+  return request;
+};
+
+/** В реле уходит картинка без локальной миниатюры. */
+export const imageForWire = (image: MudrecImage | undefined): MudrecImage | undefined => {
+  if (!image?.data) return undefined;
+  const { thumb: _thumb, ...wire } = image;
+  return wire;
 };

@@ -47,6 +47,13 @@ export const MudrecEntryList: React.FC<{
             )}
           </div>
           <blockquote className='mudrec-quote'>«{entry.request.quote}»</blockquote>
+          {entry.request.image?.data && (
+            <img
+              className='mudrec-thumb'
+              alt={entry.request.image.alt || 'Отправленное изображение'}
+              src={`data:${entry.request.image.mime};base64,${entry.request.image.thumb || entry.request.image.data}`}
+            />
+          )}
           {entry.status === 'pending' && (
             <div className='mudrec-waiting'>
               <i className='mudrec-dot' aria-hidden />
