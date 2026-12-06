@@ -1,6 +1,8 @@
 import { fetchAnswers, fetchStatus, postCommand, type RelayFetch } from './client';
 import { commandById } from './commands';
 import {
+  COMMAND_RETRY_BACKOFF_MS,
+  COMMAND_RETRY_LIMIT,
   HISTORY_LIMIT,
   MENTOR_STATUS_POLL_MS,
   RELAY_DOWN_MESSAGE,
@@ -281,6 +283,43 @@ const withTimeout = async <T>(work: Promise<T>, ms: number): Promise<T> => {
   }
 };
 
+/** 2xx уже был. Повтор POST /command для этого request_id запрещён. */
+const markAccepted = (entry: MudrecEntry): MudrecEntry => {
+  const { postRetryAt: _drop, ...rest } = entry;
+  return { ...rest, accepted: true };
+};
+
+/**
+ * Повтор только после обрыва сети, таймаута или 5xx.
+ * 200 с diary_error сюда не попадает: это уже принятый ответ.
+ */
+const isCommandRetry = (error: unknown): boolean => {
+  if (error instanceof MudrecRelayError) {
+    return error.status === 0 || error.status === 408 || error.status >= 500;
+  }
+  return true;
+};
+
+/** Следующая попытка по расписанию. После лимита карточка больше не в очереди. */
+const scheduleRetry = (entry: MudrecEntry, now: number): MudrecEntry => {
+  const postAttempts = (entry.postAttempts ?? 0) + 1;
+  const delay = COMMAND_RETRY_BACKOFF_MS[postAttempts - 1];
+  if (postAttempts >= COMMAND_RETRY_LIMIT || delay === undefined) {
+    const { postRetryAt: _drop, ...rest } = entry;
+    return { ...rest, postAttempts, delivery: 'sent' };
+  }
+  return { ...entry, postAttempts, delivery: 'queued', postRetryAt: now + delay };
+};
+
+const postDue = (entry: MudrecEntry, now: number): boolean => {
+  if (entry.accepted) return false;
+  if (entry.delivery !== 'queued') return false;
+  if (entry.diaryWrite?.state === 'writing') return false;
+  if ((entry.postAttempts ?? 0) >= COMMAND_RETRY_LIMIT) return false;
+  if (typeof entry.postRetryAt === 'number' && now < entry.postRetryAt) return false;
+  return true;
+};
+
 const dropRelayMarks = (entry: MudrecEntry): MudrecEntry => {
   const { mentor: _mentor, diaryWrite: _diary, ...rest } = entry;
   return { ...rest, status: 'pending', notice: undefined };
@@ -309,6 +348,7 @@ export const enqueueAndSend = async (
   const listed = cap([base, ...options.entries]);
   if (diary) options.onPending?.(listed);
   const timeoutMs = options.timeoutMs ?? RELAY_POST_TIMEOUT_MS;
+  const nowMs = (options.now ?? (() => new Date()))().getTime();
   try {
     const body = await withTimeout(
       postCommand(options.relayUrl, request, options.fetchImpl),
@@ -317,56 +357,58 @@ export const enqueueAndSend = async (
     if (diary) {
       const write = diaryWriteFromBody(body);
       return {
-        entries: cap([withDiary(base, write, 'sent'), ...options.entries]),
+        entries: cap([markAccepted(withDiary(base, write, 'sent')), ...options.entries]),
         message: diaryToast(write),
       };
     }
     const mentor = mentorFromBody(body);
     if (mentor) {
-      const entry = applyMentor(base, mentor, (options.now ?? (() => new Date()))().getTime());
+      const entry = applyMentor(base, mentor, nowMs);
       return {
-        entries: cap([entry, ...options.entries]),
+        entries: cap([markAccepted(entry), ...options.entries]),
         message: mentor.state === 'auth_error' ? MENTOR_AUTH_LABEL : undefined,
       };
     }
-    return { entries: cap([{ ...base, delivery: 'sent' }, ...options.entries]) };
+    return { entries: cap([markAccepted({ ...base, delivery: 'sent' }), ...options.entries]) };
   } catch (error) {
+    if (!isCommandRetry(error)) {
+      const message = error instanceof Error ? error.message : DIARY_UNREACHABLE_LABEL;
+      if (diary) {
+        return {
+          entries: cap([withDiary(base, { state: 'unreachable' }, 'sent'), ...options.entries]),
+          message: DIARY_UNREACHABLE_LABEL,
+        };
+      }
+      return {
+        entries: cap([
+          { ...base, delivery: 'sent', status: 'error', error: message },
+          ...options.entries,
+        ]),
+        message,
+      };
+    }
+    const failed = scheduleRetry(base, nowMs);
     if (diary) {
-      const retryable = !(error instanceof MudrecRelayError) || error.retryable;
       return {
         entries: cap([
-          withDiary(base, { state: 'unreachable' }, retryable ? 'queued' : 'sent'),
+          withDiary(failed, { state: 'unreachable' }, failed.delivery),
           ...options.entries,
         ]),
-        message: retryable ? RELAY_DOWN_MESSAGE : DIARY_UNREACHABLE_LABEL,
+        message: failed.delivery === 'queued' ? RELAY_DOWN_MESSAGE : DIARY_UNREACHABLE_LABEL,
       };
     }
-    if (error instanceof MudrecRelayError && !error.retryable) {
-      return {
-        entries: cap([
-          {
-            ...base,
-            delivery: 'sent',
-            status: 'error',
-            error: error.message,
-          },
-          ...options.entries,
-        ]),
-        message: error.message,
-      };
-    }
-    const message = error instanceof Error ? error.message : RELAY_DOWN_MESSAGE;
-    const relayDown = error instanceof MudrecRelayError || message === RELAY_DOWN_MESSAGE;
+    const stopped = failed.delivery === 'sent';
     return {
       entries: cap([
         {
-          ...base,
-          notice: relayDown ? undefined : message,
-          ...(relayDown ? { mentor: { state: 'relay_down' as const, relayDown: true } } : {}),
+          ...failed,
+          notice: undefined,
+          ...(stopped ? { status: 'error' as const, error: RELAY_DOWN_MESSAGE } : {}),
+          mentor: { state: 'relay_down' as const, relayDown: true },
         },
         ...options.entries,
       ]),
-      message: relayDown ? RELAY_DOWN_MESSAGE : message,
+      message: RELAY_DOWN_MESSAGE,
     };
   }
 };
@@ -376,51 +418,52 @@ export const retryQueued = async (
   relayUrl: string,
   fetchImpl?: RelayFetch,
   timeoutMs: number = RELAY_POST_TIMEOUT_MS,
+  now: number = Date.now(),
 ): Promise<MudrecEntry[]> => {
   const next: MudrecEntry[] = [];
   for (const entry of entries) {
-    if (entry.delivery !== 'queued' || entry.diaryWrite?.state === 'writing') {
+    if (!postDue(entry, now)) {
       next.push(entry);
       continue;
     }
     try {
       const body = await withTimeout(postCommand(relayUrl, entry.request, fetchImpl), timeoutMs);
       if (isDiary(entry)) {
-        next.push(withDiary({ ...entry, notice: undefined }, diaryWriteFromBody(body), 'sent'));
+        next.push(
+          markAccepted(
+            withDiary({ ...entry, notice: undefined }, diaryWriteFromBody(body), 'sent'),
+          ),
+        );
         continue;
       }
       const mentor = mentorFromBody(body);
       if (mentor) {
-        next.push(applyMentor({ ...entry, notice: undefined }, mentor, Date.now()));
+        next.push(markAccepted(applyMentor({ ...entry, notice: undefined }, mentor, now)));
         continue;
       }
-      next.push({ ...dropRelayMarks(entry), delivery: 'sent' });
+      next.push(markAccepted({ ...dropRelayMarks(entry), delivery: 'sent' }));
     } catch (error) {
-      if (isDiary(entry)) {
-        const retryable = !(error instanceof MudrecRelayError) || error.retryable;
-        next.push(withDiary(entry, { state: 'unreachable' }, retryable ? 'queued' : 'sent'));
+      if (!isCommandRetry(error)) {
+        const message = error instanceof Error ? error.message : DIARY_UNREACHABLE_LABEL;
+        next.push(
+          isDiary(entry)
+            ? withDiary(entry, { state: 'unreachable' }, 'sent')
+            : { ...entry, delivery: 'sent', status: 'error', error: message, notice: undefined },
+        );
         continue;
       }
-      if (error instanceof MudrecRelayError && !error.retryable) {
-        next.push({
-          ...entry,
-          delivery: 'sent',
-          status: 'error',
-          error: error.message,
-          notice: undefined,
-        });
-      } else if (error instanceof MudrecRelayError) {
-        next.push({
-          ...entry,
-          notice: undefined,
-          mentor: { state: 'relay_down', relayDown: true },
-        });
-      } else {
-        next.push({
-          ...entry,
-          notice: error instanceof Error ? error.message : RELAY_DOWN_MESSAGE,
-        });
+      const failed = scheduleRetry(entry, now);
+      if (isDiary(entry)) {
+        next.push(withDiary(failed, { state: 'unreachable' }, failed.delivery));
+        continue;
       }
+      const stopped = failed.delivery === 'sent';
+      next.push({
+        ...failed,
+        notice: undefined,
+        ...(stopped ? { status: 'error' as const, error: RELAY_DOWN_MESSAGE } : {}),
+        mentor: { state: 'relay_down' as const, relayDown: true },
+      });
     }
   }
   return next;

@@ -113,6 +113,20 @@ const mentorFromStored = (value: unknown): MentorTrack | undefined => {
   };
 };
 
+const postTrackFromStored = (
+  value: object,
+): Pick<MudrecEntry, 'accepted' | 'postAttempts' | 'postRetryAt'> => {
+  const attempts = pick(value, 'postAttempts');
+  const retryAt = pick(value, 'postRetryAt');
+  return {
+    ...(pick(value, 'accepted') === true ? { accepted: true as const } : {}),
+    ...(typeof attempts === 'number' && Number.isFinite(attempts) && attempts > 0
+      ? { postAttempts: Math.floor(attempts) }
+      : {}),
+    ...(typeof retryAt === 'number' && Number.isFinite(retryAt) ? { postRetryAt: retryAt } : {}),
+  };
+};
+
 const sanitizeEntry = (value: unknown): MudrecEntry | null => {
   if (!value || typeof value !== 'object') return null;
   const request = pick(value, 'request');
@@ -204,6 +218,7 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
     ...(mentor ? { mentor } : {}),
     ...(pick(value, 'edited') === true ? { edited: true } : {}),
     ...(pick(value, 'diaryStale') === true ? { diaryStale: true } : {}),
+    ...postTrackFromStored(value),
   };
 };
 

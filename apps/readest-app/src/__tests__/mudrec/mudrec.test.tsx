@@ -188,7 +188,13 @@ describe('очередь при недоступном реле', () => {
     expect(relay.requests).toHaveLength(0);
 
     relay.down = false;
-    const retried = await retryQueued(first.entries, 'http://127.0.0.1:8765', relay.fetch);
+    const retried = await retryQueued(
+      first.entries,
+      'http://127.0.0.1:8765',
+      relay.fetch,
+      undefined,
+      fixedNow().getTime() + 5000,
+    );
     expect(retried[0]?.delivery).toBe('sent');
     expect(retried[0]?.notice).toBeUndefined();
     expect(retried[0]?.diaryWrite?.state).toBe('written');

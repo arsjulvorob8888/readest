@@ -43,8 +43,25 @@ export const diaryNotFoundToast = (path: string): string => `Дневник не
  * Успешный ответ POST /command для «В дневник».
  * Нет поля `diary` — старое реле: считаем, что запись легла.
  */
+const DIARY_ERROR_FALLBACK: Record<string, string> = {
+  rate_limited: 'Слишком много записей подряд. Повторите сами позже.',
+  replay_held: 'Повтор этой записи остановлен.',
+};
+
 export const diaryWriteFromBody = (body: unknown): DiaryWrite => {
-  if (!body || typeof body !== 'object' || !('diary' in body)) return { state: 'written' };
+  if (!body || typeof body !== 'object') return { state: 'written' };
+  const diaryError = text(pick(body, 'diary_error'));
+  if (diaryError) {
+    const path = text(pick(body, 'diary_path'));
+    const message = text(pick(body, 'message')) ?? DIARY_ERROR_FALLBACK[diaryError];
+    const detail = message ?? (path ? diaryNotFoundToast(path) : undefined);
+    return {
+      state: 'error',
+      ...(detail ? { detail } : {}),
+      ...(path ? { path } : {}),
+    };
+  }
+  if (!('diary' in body)) return { state: 'written' };
   const diary = pick(body, 'diary');
   if (diary === 'written') return { state: 'written' };
   if (diary === 'queued') return { state: 'queued' };

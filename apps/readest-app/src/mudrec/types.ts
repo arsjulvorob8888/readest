@@ -154,6 +154,12 @@ export interface MudrecEntry {
   edited?: boolean;
   /** Правка ещё не отправлялась в дневник после последней записи. */
   diaryStale?: boolean;
+  /** Реле ответило 2xx на POST /command. Этот request_id больше не отправляется. */
+  accepted?: boolean;
+  /** Сколько POST /command ушли без 2xx. */
+  postAttempts?: number;
+  /** Раньше этого времени, мс, повтор не делается. */
+  postRetryAt?: number;
 }
 
 export interface MudrecSelectionInput {
