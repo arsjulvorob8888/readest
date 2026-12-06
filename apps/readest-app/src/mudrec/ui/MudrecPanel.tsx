@@ -37,6 +37,8 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
   const [now, setNow] = useState(() => Date.now());
   const [draft, setDraft] = useState<CardDraft | null>(null);
   const [full, setFull] = useState(false);
+  const [fullView, setFullView] = useState<'cards' | 'synthesis'>('cards');
+  const [anchorId, setAnchorId] = useState<string | null>(null);
   const [undo, setUndo] = useState<MudrecEntry | null>(null);
   useMudrecSync();
 
@@ -62,7 +64,12 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'm') {
         event.preventDefault();
-        setFull((open) => !open);
+        setFull((open) => {
+          if (open) return false;
+          setFullView('cards');
+          setAnchorId(null);
+          return true;
+        });
       }
     };
     window.addEventListener('keydown', onKey);
@@ -136,7 +143,11 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
             className='mudrec-icon-btn'
             title='Развернуть (Ctrl+Shift+M)'
             aria-label='Развернуть'
-            onClick={() => setFull(true)}
+            onClick={() => {
+              setFullView('cards');
+              setAnchorId(null);
+              setFull(true);
+            }}
           >
             <svg width='14' height='14' viewBox='0 0 16 16' aria-hidden>
               <path
@@ -170,6 +181,11 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
         relayUnreachable={relayUnreachable}
         onSaveDiary={saveToDiary}
         onUpdate={updateCard}
+        onSynthesize={(requestId) => {
+          setAnchorId(requestId);
+          setFullView('synthesis');
+          setFull(true);
+        }}
         onDelete={(requestId) => {
           const removed = deleteCard(requestId);
           if (!removed) return;
@@ -183,7 +199,12 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
       />
       {full &&
         createPortal(
-          <MudrecFullscreen entries={entries} onClose={() => setFull(false)} />,
+          <MudrecFullscreen
+            entries={entries}
+            initialView={fullView}
+            initialAnchorId={anchorId}
+            onClose={() => setFull(false)}
+          />,
           document.body,
         )}
       {draft &&

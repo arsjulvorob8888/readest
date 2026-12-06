@@ -8,6 +8,7 @@ import {
   STATUS_LABEL,
 } from '../messages';
 import { SafeMarkdown } from '../markdown';
+import { shortQuote } from '../cardIndex';
 import { commandById } from '../commands';
 import {
   ANSWER_DIARY_QUEUED_LABEL,
@@ -73,7 +74,16 @@ export const MudrecEntryList: React.FC<{
   onSaveDiary?: (requestId: string, options?: { force?: boolean }) => Promise<void>;
   onUpdate?: (requestId: string, fields: CardEditFields) => void;
   onDelete?: (requestId: string) => void;
-}> = ({ entries, now = Date.now(), relayUnreachable = false, onSaveDiary, onUpdate, onDelete }) => {
+  onSynthesize?: (requestId: string) => void;
+}> = ({
+  entries,
+  now = Date.now(),
+  relayUnreachable = false,
+  onSaveDiary,
+  onUpdate,
+  onDelete,
+  onSynthesize,
+}) => {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -125,6 +135,14 @@ export const MudrecEntryList: React.FC<{
               <span className='mudrec-command'>{entry.request.command}</span>
               {entry.edited && <span className='mudrec-edited'>изменено</span>}
               <span className='mudrec-card-tools'>
+                <button
+                  type='button'
+                  className='mudrec-readd'
+                  data-testid='mudrec-synthesize'
+                  onClick={() => onSynthesize?.(id)}
+                >
+                  Синтез
+                </button>
                 <button
                   type='button'
                   className='mudrec-icon-btn'
@@ -237,6 +255,14 @@ export const MudrecEntryList: React.FC<{
                 )}
               </span>
             </div>
+            {entry.request.synthesis && (
+              <p className='mudrec-synth-origin'>
+                <span>A · {shortQuote(entry.request.synthesis.a.quote ?? '', 48)}</span>
+                {entry.request.synthesis.b?.quote && (
+                  <span>B · {shortQuote(entry.request.synthesis.b.quote, 48)}</span>
+                )}
+              </p>
+            )}
             {confirmId === id && (
               <p className='mudrec-confirm' role='alertdialog' aria-label='Удалить карточку'>
                 Удалить карточку? Запись в дневнике, если она есть, останется.

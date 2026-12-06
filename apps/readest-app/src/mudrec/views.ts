@@ -7,6 +7,7 @@ export interface MudrecView {
 
 export const MUDREC_VIEWS: readonly MudrecView[] = [
   { id: 'cards', label: 'Карточки', ready: true },
+  { id: 'synthesis', label: 'Синтез', ready: true },
   { id: 'by-book', label: 'По книгам', ready: false },
   { id: 'error-journal', label: 'Журнал ошибок мышления', ready: false },
   { id: 'practices', label: 'Практики на 7 дней', ready: false },

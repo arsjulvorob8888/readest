@@ -576,12 +576,74 @@
   max-width: 70ch;
 }
 
+.mudrec-synthesis {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+}
+
+.mudrec-segments,
+.mudrec-timer,
+.mudrec-synth-origin {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.mudrec-segments button,
+.mudrec-timer button {
+  border: 1px solid rgba(120, 80, 20, 0.25);
+  border-radius: 999px;
+  background: transparent;
+}
+
+.mudrec-segments button[aria-pressed='true'] {
+  background: #2a2218;
+  color: #f8f0e0;
+}
+
+.mudrec-synth-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.mudrec-synth-side {
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 252, 247, 0.8);
+}
+
+.mudrec-synth-side h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.mudrec-synth-origin {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #8a6a3a;
+}
+
+.mudrec-synthesis .mudrec-field {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+
 .mudrec-follow {
   max-width: 70ch;
   margin-top: 12px;
 }
 
 @media (max-width: 800px) {
+  .mudrec-synth-pair {
+    grid-template-columns: 1fr;
+  }
+
   .mudrec-full-body {
     grid-template-columns: 1fr;
   }

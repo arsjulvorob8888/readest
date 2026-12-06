@@ -74,6 +74,31 @@ export interface MudrecAnswerOrigin {
   quote: string;
 }
 
+export type SynthesisMode = 'continue' | 'near' | 'far' | 'opposite';
+
+/** Сторона пары внутри `synthesis`. Лишних ключей нет: реле отвечает 400. */
+export interface SynthesisSideWire {
+  request_id: string;
+  quote?: string;
+  thought?: string;
+  book?: { title?: string; author?: string };
+  location?: {
+    cfi?: string;
+    chapter?: string;
+    page?: number | string;
+    percent?: number | string;
+  };
+  answer?: string;
+}
+
+/** Поле `synthesis` у команды «Синтез мыслей». `b` нет у «Продолжения». */
+export interface SynthesisWire {
+  mode: SynthesisMode;
+  a: SynthesisSideWire;
+  b?: SynthesisSideWire;
+  own?: string;
+}
+
 export interface MudrecCommandRequest {
   request_id: string;
   command: string;
@@ -92,6 +117,8 @@ export interface MudrecCommandRequest {
   source?: 'mentor-answer';
   /** Команда и цитата родительской карточки. */
   origin?: MudrecAnswerOrigin;
+  /** Только команда «Синтез мыслей». Другие запросы поле не шлют. */
+  synthesis?: SynthesisWire;
 }
 
 export type MudrecStatus = 'pending' | 'answered' | 'diary' | 'error';
@@ -173,6 +200,13 @@ export interface MudrecSelectionInput {
   image?: MudrecImage;
   /** Есть только у выделения внутри карточки ответа. */
   origin?: MudrecAnswerOrigin;
+  /** Пара для команды «Синтез мыслей». Из неё собирается поле `synthesis`. */
+  synthesis?: {
+    mode: SynthesisMode;
+    cardA: MudrecEntry;
+    cardB: MudrecEntry | null;
+    own?: string;
+  };
 }
 
 export const MUDREC_STATUSES: readonly MudrecStatus[] = ['pending', 'answered', 'diary', 'error'];

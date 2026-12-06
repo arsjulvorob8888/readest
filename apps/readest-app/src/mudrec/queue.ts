@@ -9,6 +9,7 @@ import {
   RELAY_POST_TIMEOUT_MS,
 } from './messages';
 import { buildRequest } from './payload';
+import { bumpSynthesisCounts } from './storage';
 import {
   DIARY_UNREACHABLE_LABEL,
   MENTOR_AUTH_LABEL,
@@ -338,6 +339,11 @@ export const enqueueAndSend = async (
   },
 ): Promise<SendResult> => {
   const request = buildRequest(input, { now: options.now, requestId: options.requestId });
+  if (request.synthesis) {
+    const ids = [request.synthesis.a.request_id];
+    if (request.synthesis.b?.request_id) ids.push(request.synthesis.b.request_id);
+    bumpSynthesisCounts(ids);
+  }
   const diary = request.command === DIARY_COMMAND;
   const base: MudrecEntry = {
     request,

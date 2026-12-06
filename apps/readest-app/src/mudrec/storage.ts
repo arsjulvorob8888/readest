@@ -10,6 +10,9 @@ import type {
   MudrecEntry,
   MudrecImage,
   MudrecStatus,
+  SynthesisMode,
+  SynthesisSideWire,
+  SynthesisWire,
 } from './types';
 import { MUDREC_STATUSES } from './types';
 
@@ -18,11 +21,13 @@ const STORED_IMAGES = 5;
 const HISTORY_KEY = 'readrok.mudrec.history';
 const URL_KEY = 'readrok.mudrec.relayUrl';
 const DELETED_KEY = 'readrok.mudrec.deleted';
+const COUNTS_KEY = 'readrok.mudrec.synthesisCounts';
 
 const memory = {
   history: null as string | null,
   url: null as string | null,
   deleted: null as string | null,
+  counts: null as string | null,
 };
 
 const bucket = (): Storage | null => {
@@ -188,6 +193,7 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
       ? { command: originCommand, quote: originQuote }
       : undefined;
   const source = sourceRaw === 'mentor-answer' || origin ? ('mentor-answer' as const) : undefined;
+  const synthesis = synthesisFromStored(pick(request, 'synthesis'));
   return {
     request: {
       request_id: requestId,
@@ -207,6 +213,7 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
       ...(image ? { image } : {}),
       ...(source ? { source } : {}),
       ...(origin ? { origin } : {}),
+      ...(synthesis ? { synthesis } : {}),
     },
     status: statusForCard,
     delivery,
@@ -220,6 +227,116 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
     ...(pick(value, 'diaryStale') === true ? { diaryStale: true } : {}),
     ...postTrackFromStored(value),
   };
+};
+
+const SYNTHESIS_MODES: readonly SynthesisMode[] = ['continue', 'near', 'far', 'opposite'];
+
+const clipStored = (value: unknown, max: number): string | undefined =>
+  typeof value === 'string' && value.trim().length > 0 ? value.trim().slice(0, max) : undefined;
+
+const sideFromStored = (value: unknown): SynthesisSideWire | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const requestId = pick(value, 'request_id');
+  if (typeof requestId !== 'string' || requestId.length === 0) return undefined;
+  const side: SynthesisSideWire = { request_id: requestId };
+  const quote = clipStored(pick(value, 'quote'), 4000);
+  const thought = clipStored(pick(value, 'thought'), 4000);
+  const answer = clipStored(pick(value, 'answer'), 2000);
+  if (quote) side.quote = quote;
+  if (thought) side.thought = thought;
+  if (answer) side.answer = answer;
+  const bookRaw = pick(value, 'book');
+  if (bookRaw && typeof bookRaw === 'object') {
+    const title = clipStored(pick(bookRaw, 'title'), 4000);
+    const author = clipStored(pick(bookRaw, 'author'), 4000);
+    if (title || author) {
+      side.book = { ...(title ? { title } : {}), ...(author ? { author } : {}) };
+    }
+  }
+  const locationRaw = pick(value, 'location');
+  if (locationRaw && typeof locationRaw === 'object') {
+    const cfi = clipStored(pick(locationRaw, 'cfi'), 4000);
+    const chapter = clipStored(pick(locationRaw, 'chapter'), 4000);
+    const pageRaw = pick(locationRaw, 'page');
+    const percentRaw = pick(locationRaw, 'percent');
+    const page =
+      typeof pageRaw === 'number' && Number.isFinite(pageRaw)
+        ? pageRaw
+        : typeof pageRaw === 'string' && pageRaw.trim()
+          ? pageRaw.trim().slice(0, 32)
+          : undefined;
+    const percent =
+      typeof percentRaw === 'number' && Number.isFinite(percentRaw)
+        ? percentRaw
+        : typeof percentRaw === 'string' && percentRaw.trim()
+          ? percentRaw.trim().slice(0, 32)
+          : undefined;
+    if (cfi || chapter || page !== undefined || percent !== undefined) {
+      side.location = {
+        ...(cfi ? { cfi } : {}),
+        ...(chapter ? { chapter } : {}),
+        ...(page !== undefined ? { page } : {}),
+        ...(percent !== undefined ? { percent } : {}),
+      };
+    }
+  }
+  return side;
+};
+
+const synthesisFromStored = (value: unknown): SynthesisWire | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const mode = pick(value, 'mode');
+  if (typeof mode !== 'string' || !(SYNTHESIS_MODES as readonly string[]).includes(mode)) {
+    return undefined;
+  }
+  const a = sideFromStored(pick(value, 'a'));
+  if (!a) return undefined;
+  const b = sideFromStored(pick(value, 'b'));
+  const own = clipStored(pick(value, 'own'), 8000);
+  return {
+    mode: mode as SynthesisMode,
+    a,
+    ...(b ? { b } : {}),
+    ...(own ? { own } : {}),
+  };
+};
+
+const readCounts = (): Record<string, number> => {
+  const store = bucket();
+  const raw = store ? store.getItem(COUNTS_KEY) : memory.counts;
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const counts: Record<string, number> = {};
+    for (const [id, count] of Object.entries(parsed)) {
+      if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
+        counts[id] = Math.floor(count);
+      }
+    }
+    return counts;
+  } catch {
+    return {};
+  }
+};
+
+const writeCounts = (counts: Record<string, number>): void => {
+  const store = bucket();
+  const raw = JSON.stringify(counts);
+  if (store) store.setItem(COUNTS_KEY, raw);
+  else memory.counts = raw;
+};
+
+/** Сколько раз карточка уже была стороной синтеза. Только локально. */
+export const loadSynthesisCounts = (): Record<string, number> => readCounts();
+
+export const bumpSynthesisCounts = (ids: string[]): void => {
+  const counts = readCounts();
+  for (const id of ids) {
+    if (!id) continue;
+    counts[id] = (counts[id] ?? 0) + 1;
+  }
+  writeCounts(counts);
 };
 
 export const loadDeletedIds = (): string[] => {

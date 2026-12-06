@@ -1,4 +1,5 @@
 import { commandById } from './commands';
+import { buildSynthesisPayload } from './synthesisPayload';
 import type {
   MudrecCommandRequest,
   MudrecImage,
@@ -56,11 +57,22 @@ export const buildRequest = (
 ): MudrecCommandRequest => {
   const command = commandById(input.command);
   if (!command) throw new Error('Неизвестная команда');
+  const requestId = deps?.requestId ?? (() => crypto.randomUUID());
+  const now = deps?.now ?? (() => new Date());
+  if (command.id === 'synthesis') {
+    if (!input.synthesis) throw new Error('Нет пары для синтеза');
+    return buildSynthesisPayload({
+      requestId: requestId(),
+      createdAt: now().toISOString(),
+      mode: input.synthesis.mode,
+      cardA: input.synthesis.cardA,
+      cardB: input.synthesis.cardB,
+      own: input.synthesis.own,
+    });
+  }
   const quote = input.quote.trim();
   const image = input.image?.data ? input.image : undefined;
   if (!quote && !image) throw new Error('Нет выделенного текста');
-  const requestId = deps?.requestId ?? (() => crypto.randomUUID());
-  const now = deps?.now ?? (() => new Date());
   const chapter = (input.location.chapter || input.context?.chapter || '').trim();
   const tags = input.tags.map((tag) => tag.trim()).filter(Boolean);
   const origin = input.origin
