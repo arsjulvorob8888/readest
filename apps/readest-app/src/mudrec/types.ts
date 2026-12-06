@@ -121,11 +121,22 @@ export interface MentorTrack {
   relayDown?: boolean;
 }
 
+/** Поле `diary` у ответа и у GET /status. `none` — кнопку ещё не нажимали. */
+export type AnswerDiaryField = 'none' | 'written' | 'queued' | 'error';
+
+/** Запись ответа в дневник по кнопке. Нет объекта — кнопки ещё не было или реле сказало none. */
+export interface AnswerDiary {
+  state: Exclude<AnswerDiaryField, 'none'>;
+  message?: string;
+}
+
 export interface MudrecAnswer {
   request_id: string;
   status: MudrecStatus;
   answer?: string;
   error?: string;
+  diary?: AnswerDiaryField;
+  diaryMessage?: string;
 }
 
 export interface MudrecEntry {
@@ -136,6 +147,8 @@ export interface MudrecEntry {
   error?: string;
   notice?: string;
   diaryWrite?: DiaryWrite;
+  /** Только у команд, кроме «В дневник». Бейдж появляется после кнопки. */
+  answerDiary?: AnswerDiary;
   mentor?: MentorTrack;
 }
 

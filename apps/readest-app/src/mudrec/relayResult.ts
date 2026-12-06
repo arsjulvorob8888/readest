@@ -1,4 +1,4 @@
-import type { DiaryWrite, MentorState } from './types';
+import type { AnswerDiary, AnswerDiaryField, DiaryWrite, MentorState } from './types';
 
 export const DIARY_WRITING_LABEL = 'Записываю…';
 export const DIARY_QUEUED_LABEL = 'В очереди: дневник открыт в Word';
@@ -10,6 +10,12 @@ export const MENTOR_AUTH_LABEL = 'Нужно обновить ключ Мудр�
 export const MENTOR_SLOW_TEXT =
   'Мудрец долго думает или недоступен, ответ придёт, как только появится';
 export const MENTOR_RELAY_DOWN_LABEL = 'Реле не запущено';
+
+/** Бейдж после кнопки «В дневник» на карточке ответа, не у самой команды дневника. */
+export const ANSWER_DIARY_QUEUED_LABEL = 'В очереди в дневник';
+
+/** Старое реле без POST /diary/save. */
+export const DIARY_SAVE_UPDATE_RELAY = 'Обновите реле';
 
 const MONTHS = [
   'января',
@@ -61,6 +67,30 @@ export const diaryToast = (write: DiaryWrite): string | undefined => {
   if (write.state !== 'error') return undefined;
   if (!write.path) return write.detail;
   return diaryNotFoundToast(write.path);
+};
+
+const DIARY_FIELDS: readonly AnswerDiaryField[] = ['none', 'written', 'queued', 'error'];
+
+export const diaryFieldFrom = (value: unknown): AnswerDiaryField | undefined =>
+  typeof value === 'string' && (DIARY_FIELDS as readonly string[]).includes(value)
+    ? (value as AnswerDiaryField)
+    : undefined;
+
+/**
+ * Поле diary в теле ответа. `absent` — старое реле, поле не прислали.
+ * `none` — кнопку ещё не нажимали.
+ */
+export const readAnswerDiary = (
+  body: unknown,
+): { kind: 'absent' } | { kind: 'none' } | { kind: 'set'; diary: AnswerDiary } => {
+  if (!body || typeof body !== 'object' || !('diary' in body)) return { kind: 'absent' };
+  const field = diaryFieldFrom(pick(body, 'diary'));
+  if (!field || field === 'none') return { kind: 'none' };
+  if (field === 'error') {
+    const message = text(pick(body, 'message'));
+    return { kind: 'set', diary: { state: 'error', ...(message ? { message } : {}) } };
+  }
+  return { kind: 'set', diary: { state: field } };
 };
 
 export interface ParsedMentor {

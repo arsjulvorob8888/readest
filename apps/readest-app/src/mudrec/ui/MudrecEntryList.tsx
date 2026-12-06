@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 import {
   ANSWER_LATE_MESSAGE,
@@ -8,7 +8,9 @@ import {
   STATUS_LABEL,
 } from '../messages';
 import { SafeMarkdown } from '../markdown';
+import { commandById } from '../commands';
 import {
+  ANSWER_DIARY_QUEUED_LABEL,
   DIARY_ERROR_LABEL,
   DIARY_QUEUED_LABEL,
   DIARY_UNREACHABLE_LABEL,
@@ -41,6 +43,15 @@ const pendingCaption = (entry: MudrecEntry, now: number, relayUnreachable: boole
   return STATUS_LABEL.pending;
 };
 
+const DIARY_COMMAND = commandById('diary')?.label ?? 'В дневник';
+
+/** Жест выделения не должен всплывать в перетаскивание боковой панели. */
+const keepSelectionGesture = (node: HTMLElement | null) => {
+  if (!node || node.dataset['mudrecGesture'] === '1') return;
+  node.dataset['mudrecGesture'] = '1';
+  node.addEventListener('pointerdown', (event) => event.stopPropagation());
+};
+
 const diaryBadge = (entry: MudrecEntry): { text: string; tone: 'queued' | 'bad' } | null => {
   const write = entry.diaryWrite;
   if (!write || write.state === 'writing' || write.state === 'written') return null;
@@ -53,7 +64,9 @@ export const MudrecEntryList: React.FC<{
   entries: MudrecEntry[];
   now?: number;
   relayUnreachable?: boolean;
-}> = ({ entries, now = Date.now(), relayUnreachable = false }) => {
+  onSaveDiary?: (requestId: string) => Promise<void>;
+}> = ({ entries, now = Date.now(), relayUnreachable = false, onSaveDiary }) => {
+  const [savingId, setSavingId] = useState<string | null>(null);
   if (entries.length === 0) {
     return (
       <p className='mudrec-hint' style={{ padding: '24px 16px' }}>
@@ -65,6 +78,21 @@ export const MudrecEntryList: React.FC<{
     <ul className='mudrec-list'>
       {entries.map((entry) => {
         const badge = diaryBadge(entry);
+        const diaryCommand = entry.request.command === DIARY_COMMAND;
+        const saved = !diaryCommand ? entry.answerDiary : undefined;
+        const saveBadge =
+          saved?.state === 'written'
+            ? STATUS_LABEL.diary
+            : saved?.state === 'queued'
+              ? ANSWER_DIARY_QUEUED_LABEL
+              : null;
+        const showSaveButton = !diaryCommand && !saveBadge;
+        const statusText =
+          badge || entry.mentor?.state === 'auth_error' || entry.status === 'pending'
+            ? null
+            : !diaryCommand && (entry.status === 'diary' || saveBadge)
+              ? null
+              : STATUS_LABEL[entry.status];
         const caption =
           entry.status === 'pending' || entry.diaryWrite?.state === 'writing'
             ? pendingCaption(entry, now, relayUnreachable)
@@ -79,14 +107,49 @@ export const MudrecEntryList: React.FC<{
           >
             <div className='mudrec-meta'>
               <span>{entry.request.command}</span>
-              {badge && (
-                <span className={`mudrec-badge mudrec-badge-${badge.tone}`}>{badge.text}</span>
-              )}
-              {!badge && entry.mentor?.state !== 'auth_error' && entry.status !== 'pending' && (
-                <span className='mudrec-badge'>{STATUS_LABEL[entry.status]}</span>
-              )}
+              <span className='mudrec-meta-side'>
+                {statusText && <span className='mudrec-badge'>{statusText}</span>}
+                {badge && (
+                  <span className={`mudrec-badge mudrec-badge-${badge.tone}`}>{badge.text}</span>
+                )}
+                {saveBadge && (
+                  <span
+                    className={
+                      saved?.state === 'queued'
+                        ? 'mudrec-badge mudrec-badge-queued'
+                        : 'mudrec-badge'
+                    }
+                  >
+                    {saveBadge}
+                  </span>
+                )}
+                {showSaveButton && (
+                  <button
+                    type='button'
+                    className='mudrec-diary-btn'
+                    data-testid='mudrec-save-diary'
+                    aria-label='Записать ответ в дневник'
+                    disabled={
+                      entry.status === 'pending' ||
+                      !entry.answer ||
+                      savingId === entry.request.request_id
+                    }
+                    onClick={() => {
+                      const id = entry.request.request_id;
+                      setSavingId(id);
+                      void Promise.resolve(onSaveDiary?.(id)).finally(() => setSavingId(null));
+                    }}
+                  >
+                    В дневник
+                  </button>
+                )}
+              </span>
             </div>
-            <blockquote className='mudrec-quote mudrec-selectable' data-mudrec-selectable=''>
+            <blockquote
+              ref={keepSelectionGesture}
+              className='mudrec-quote mudrec-selectable'
+              data-mudrec-selectable=''
+            >
               «{entry.request.quote}»
             </blockquote>
             {entry.request.image?.data && (
@@ -107,8 +170,19 @@ export const MudrecEntryList: React.FC<{
                 {entry.diaryWrite.detail}
               </p>
             )}
+            {showSaveButton && saved?.state === 'error' && saved.message && (
+              <p role='alert' className='mudrec-error'>
+                {saved.message}
+              </p>
+            )}
             {entry.request.thought && (
-              <p className='mudrec-note'>Моя мысль: {entry.request.thought}</p>
+              <p
+                ref={keepSelectionGesture}
+                className='mudrec-note mudrec-selectable'
+                data-mudrec-selectable=''
+              >
+                Моя мысль: {entry.request.thought}
+              </p>
             )}
             {entry.notice && (
               <p role='status' className='mudrec-note'>
@@ -121,7 +195,11 @@ export const MudrecEntryList: React.FC<{
               </p>
             )}
             {entry.answer && (
-              <div className='mudrec-answer mudrec-selectable' data-mudrec-selectable=''>
+              <div
+                ref={keepSelectionGesture}
+                className='mudrec-answer mudrec-selectable'
+                data-mudrec-selectable=''
+              >
                 <SafeMarkdown source={entry.answer} />
               </div>
             )}

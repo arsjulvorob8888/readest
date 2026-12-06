@@ -13,6 +13,7 @@ import {
   diaryToast,
   diaryWriteFromBody,
   mentorFromBody,
+  readAnswerDiary,
   type ParsedMentor,
 } from './relayResult';
 import { MudrecRelayError } from './relayUrl';
@@ -158,11 +159,41 @@ const withDiary = (
   };
 };
 
+const withoutAnswerDiary = (entry: MudrecEntry): MudrecEntry => {
+  const { answerDiary: _drop, ...rest } = entry;
+  return rest;
+};
+
+/** Поле diary у ответа. Для команды «В дневник» его нет: там свой diaryWrite. */
+const withAnswerDiary = (entry: MudrecEntry, answer: MudrecAnswer): MudrecEntry => {
+  if (isDiary(entry) || !answer.diary) return entry;
+  if (answer.diary === 'none') return withoutAnswerDiary(entry);
+  if (answer.diary === 'error') {
+    return {
+      ...entry,
+      answerDiary: {
+        state: 'error',
+        ...(answer.diaryMessage ? { message: answer.diaryMessage } : {}),
+      },
+    };
+  }
+  return { ...entry, answerDiary: { state: answer.diary } };
+};
+
+const withAnswerDiaryBody = (entry: MudrecEntry, body: unknown): MudrecEntry => {
+  if (isDiary(entry)) return entry;
+  const read = readAnswerDiary(body);
+  if (read.kind === 'absent') return entry;
+  if (read.kind === 'none') return withoutAnswerDiary(entry);
+  return { ...entry, answerDiary: read.diary };
+};
+
 export const applyAnswers = (entries: MudrecEntry[], answers: MudrecAnswer[]): MudrecEntry[] => {
   const byId = new Map(answers.map((answer) => [answer.request_id, answer]));
   return entries.map((entry) => {
     const answer = byId.get(entry.request.request_id);
-    if (!answer || answer.status === 'pending') return entry;
+    if (!answer) return entry;
+    if (answer.status === 'pending') return withAnswerDiary(entry, answer);
     if (
       entry.diaryWrite &&
       entry.diaryWrite.state !== 'writing' &&
@@ -170,13 +201,14 @@ export const applyAnswers = (entries: MudrecEntry[], answers: MudrecAnswer[]): M
     ) {
       return entry;
     }
+    const tellsResult = answer.status === 'answered' || answer.status === 'diary';
     if (
       (entry.mentor?.state === 'queued_offline' || entry.mentor?.state === 'auth_error') &&
-      answer.status !== 'answered'
+      !tellsResult
     ) {
-      return entry;
+      return withAnswerDiary(entry, answer);
     }
-    if (entry.diaryWrite?.state === 'written') {
+    if (isDiary(entry) && (entry.diaryWrite?.state === 'written' || answer.status === 'diary')) {
       return {
         ...entry,
         status: 'diary',
@@ -186,21 +218,25 @@ export const applyAnswers = (entries: MudrecEntry[], answers: MudrecAnswer[]): M
         delivery: 'sent',
       };
     }
-    return {
-      ...entry,
-      status: answer.status,
-      answer: answer.answer,
-      error: answer.status === 'error' ? answer.error || 'Ошибка реле' : undefined,
-      notice: undefined,
-      delivery: 'sent',
-      mentor: entry.mentor
-        ? {
-            ...entry.mentor,
-            state: answer.status === 'answered' ? 'answered' : entry.mentor.state,
-            relayDown: false,
-          }
-        : undefined,
-    };
+    const status = !isDiary(entry) && answer.status === 'diary' ? 'answered' : answer.status;
+    return withAnswerDiary(
+      {
+        ...entry,
+        status,
+        answer: answer.answer,
+        error: status === 'error' ? answer.error || 'Ошибка реле' : undefined,
+        notice: undefined,
+        delivery: 'sent',
+        mentor: entry.mentor
+          ? {
+              ...entry.mentor,
+              state: status === 'answered' ? 'answered' : entry.mentor.state,
+              relayDown: false,
+            }
+          : undefined,
+      },
+      answer,
+    );
   });
 };
 
@@ -390,14 +426,18 @@ export const pullMentorStatus = async (
     try {
       const body = await fetchStatus(relayUrl, entry.request.request_id, fetchImpl);
       const mentor = mentorFromBody(body);
-      if (!mentor) {
-        next.push({
-          ...entry,
-          mentor: { ...entry.mentor, state: 'queued_offline', relayDown: false, checkedAt: now },
-        });
-        continue;
-      }
-      next.push(applyMentor(entry, mentor, now));
+      const updated = !mentor
+        ? {
+            ...entry,
+            mentor: {
+              ...entry.mentor,
+              state: 'queued_offline' as const,
+              relayDown: false,
+              checkedAt: now,
+            },
+          }
+        : applyMentor(entry, mentor, now);
+      next.push(withAnswerDiaryBody(updated, body));
     } catch {
       next.push({
         ...entry,

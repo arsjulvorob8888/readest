@@ -1,6 +1,7 @@
 import { HISTORY_LIMIT, DEFAULT_RELAY_URL } from './messages';
 import { normalizeRelayUrl } from './relayUrl';
 import type {
+  AnswerDiary,
   DiaryWrite,
   DiaryWriteState,
   MentorState,
@@ -74,6 +75,21 @@ const diaryFromStored = (value: unknown): DiaryWrite | undefined => {
   };
 };
 
+const ANSWER_DIARY_STATES = ['written', 'queued', 'error'] as const;
+
+const answerDiaryFromStored = (value: unknown): AnswerDiary | undefined => {
+  if (!value || typeof value !== 'object') return undefined;
+  const state = pick(value, 'state');
+  if (typeof state !== 'string' || !(ANSWER_DIARY_STATES as readonly string[]).includes(state)) {
+    return undefined;
+  }
+  const message = textOf(pick(value, 'message'));
+  return {
+    state: state as AnswerDiary['state'],
+    ...(message ? { message } : {}),
+  };
+};
+
 const mentorFromStored = (value: unknown): MentorTrack | undefined => {
   if (!value || typeof value !== 'object') return undefined;
   const state = pick(value, 'state');
@@ -133,7 +149,16 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
   const error = pick(value, 'error');
   const notice = pick(value, 'notice');
   const diaryWrite = diaryFromStored(pick(value, 'diaryWrite'));
+  const answerDiary = answerDiaryFromStored(pick(value, 'answerDiary'));
   const mentor = mentorFromStored(pick(value, 'mentor'));
+  const commandIsDiary = command === 'В дневник';
+  const statusForCard =
+    !commandIsDiary &&
+    status === 'diary' &&
+    answerDiary?.state !== 'written' &&
+    answerDiary?.state !== 'queued'
+      ? 'answered'
+      : status;
   const context = pick(request, 'context');
   const image = imageFrom(pick(request, 'image'));
   const sourceRaw = pick(request, 'source');
@@ -167,12 +192,13 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
       ...(source ? { source } : {}),
       ...(origin ? { origin } : {}),
     },
-    status,
+    status: statusForCard,
     delivery,
     answer: typeof answer === 'string' ? answer : undefined,
     error: typeof error === 'string' ? error : undefined,
     notice: typeof notice === 'string' ? notice : undefined,
     ...(diaryWrite ? { diaryWrite } : {}),
+    ...(answerDiary ? { answerDiary } : {}),
     ...(mentor ? { mentor } : {}),
   };
 };

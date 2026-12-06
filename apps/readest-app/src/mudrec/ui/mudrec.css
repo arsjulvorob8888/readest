@@ -109,11 +109,13 @@
 
 /* Панель читалки — select-none. Цитату и ответ можно выделить и копировать,
    в том числе через контекстное меню WebView2. */
-.mudrec-selectable {
+.mudrec-selectable,
+.mudrec-note.mudrec-selectable {
   -webkit-user-select: text;
   -moz-user-select: text;
   user-select: text;
   cursor: text;
+  -webkit-touch-callout: default;
 }
 
 .mudrec-panel {
@@ -169,6 +171,15 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #8a6a3a;
+}
+
+.mudrec-meta-side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  min-width: 0;
 }
 
 .mudrec-attach {
@@ -261,6 +272,121 @@
   color: #8a3a2a;
   background: #f8e4dc;
   border-color: #8a3a2a;
+}
+
+.mudrec-diary-btn {
+  flex: none;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgba(138, 58, 42, 0.45);
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: transparent;
+  color: #8a3a2a;
+  cursor: pointer;
+}
+
+.mudrec-diary-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mudrec-menu-anchored {
+  position: fixed;
+}
+
+.mudrec-quote-box {
+  padding: 0 8px 6px;
+}
+
+.mudrec-quote-preview {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid rgba(120, 80, 20, 0.18);
+  border-radius: 10px;
+  background: rgba(255, 252, 247, 0.9);
+  color: #5c4a32;
+  font-family: 'Libre Baskerville', Literata, 'Noto Serif', Georgia, serif;
+  font-style: italic;
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: text;
+}
+
+.mudrec-quote-preview span:first-child {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.mudrec-pencil {
+  flex: none;
+  font-style: normal;
+  color: #8a6a3a;
+}
+
+.mudrec-quote-edit {
+  min-height: 4.5rem;
+  font-family: 'Libre Baskerville', Literata, 'Noto Serif', Georgia, serif;
+}
+
+.mudrec-continue {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #8a6a3a;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mudrec-continue:hover,
+.mudrec-continue:focus-visible {
+  background: rgba(138, 106, 58, 0.12);
+  outline: none;
+}
+
+.mudrec-held {
+  position: fixed;
+  z-index: 70;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #fff8ea;
+  color: #2a2218;
+  border: 1px solid rgba(120, 80, 20, 0.28);
+  box-shadow: 0 8px 24px rgba(60, 40, 10, 0.16);
+  font-family: Inter, 'Noto Sans', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.mudrec-held-cancel {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: #8a3a2a;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .mudrec-answer,

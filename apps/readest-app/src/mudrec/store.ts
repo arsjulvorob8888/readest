@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { postDiarySave } from './client';
 import { pullAnswers, pullMentorStatus, enqueueAndSend, retryQueued } from './queue';
 import { DEFAULT_RELAY_URL } from './messages';
 import { MudrecRelayError } from './relayUrl';
@@ -34,6 +35,8 @@ interface MudrecState {
   setRelayUrl: (url: string) => { ok: true; url: string } | { ok: false; message: string };
   resetRelayUrl: () => void;
   submit: (input: MudrecSelectionInput) => Promise<{ ok: boolean; message?: string }>;
+  /** Кнопка «В дневник» на карточке ответа. Команду «В дневник» не трогает. */
+  saveToDiary: (requestId: string) => Promise<void>;
   tick: () => Promise<void>;
 }
 
@@ -77,6 +80,24 @@ export const useMudrecStore = create<MudrecState>((set, get) => ({
     saveEntries(entries);
     set({ entries, relayUnreachable });
     return { ok: !result.message, message: result.message };
+  },
+  saveToDiary: async (requestId) => {
+    const current = get().entries.find((entry) => entry.request.request_id === requestId);
+    if (!current || current.request.command === 'В дневник') return;
+    const result = await postDiarySave(get().relayUrl, requestId);
+    const entries = get().entries.map((entry) =>
+      entry.request.request_id === requestId
+        ? {
+            ...entry,
+            answerDiary: {
+              state: result.state,
+              ...(result.message ? { message: result.message } : {}),
+            },
+          }
+        : entry,
+    );
+    saveEntries(entries);
+    set({ entries });
   },
   tick: async () => {
     const state = get();
