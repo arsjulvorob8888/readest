@@ -118,20 +118,43 @@ export interface DiarySaveResult {
   message?: string;
 }
 
-/** POST /diary/save. 404 — старое реле, это не падение читалки. */
+export interface DiarySaveOverride {
+  quote?: string;
+  thought?: string;
+  answer?: string;
+}
+
+export interface DiarySaveOptions {
+  /** Новая запись, даже если эта карточка уже лежит в дневнике. */
+  force?: boolean;
+  /** Текущие поля карточки вместо тех, что реле запомнило. */
+  override?: DiarySaveOverride;
+}
+
+/** POST /diary/save. Без force повтор идемпотентен. 404 — старое реле. */
 export const postDiarySave = async (
   baseUrl: string,
   requestId: string,
   fetchImpl: RelayFetch = fetch as unknown as RelayFetch,
+  options?: DiarySaveOptions,
 ): Promise<DiarySaveResult> => {
   const headers = { ...JSON_HEADERS };
   assertNoSecretHeaders(headers);
+  const payload: {
+    request_id: string;
+    force?: true;
+    override?: DiarySaveOverride;
+  } = { request_id: requestId };
+  if (options?.force) payload.force = true;
+  if (options?.override && Object.keys(options.override).length > 0) {
+    payload.override = options.override;
+  }
   let response: RelayResponse;
   try {
     response = await fetchImpl(relayEndpoint(baseUrl, '/diary/save'), {
       method: 'POST',
       headers,
-      body: JSON.stringify({ request_id: requestId }),
+      body: JSON.stringify(payload),
     });
   } catch {
     return { state: 'error', message: MENTOR_RELAY_DOWN_LABEL };

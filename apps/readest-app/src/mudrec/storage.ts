@@ -17,10 +17,12 @@ const STORED_IMAGES = 5;
 
 const HISTORY_KEY = 'readrok.mudrec.history';
 const URL_KEY = 'readrok.mudrec.relayUrl';
+const DELETED_KEY = 'readrok.mudrec.deleted';
 
 const memory = {
   history: null as string | null,
   url: null as string | null,
+  deleted: null as string | null,
 };
 
 const bucket = (): Storage | null => {
@@ -200,8 +202,33 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
     ...(diaryWrite ? { diaryWrite } : {}),
     ...(answerDiary ? { answerDiary } : {}),
     ...(mentor ? { mentor } : {}),
+    ...(pick(value, 'edited') === true ? { edited: true } : {}),
+    ...(pick(value, 'diaryStale') === true ? { diaryStale: true } : {}),
   };
 };
+
+export const loadDeletedIds = (): string[] => {
+  const store = bucket();
+  const raw = store ? store.getItem(DELETED_KEY) : memory.deleted;
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => typeof item === 'string' && item.length > 0);
+  } catch {
+    return [];
+  }
+};
+
+export const saveDeletedIds = (ids: string[]): void => {
+  const unique = [...new Set(ids)];
+  const store = bucket();
+  const raw = JSON.stringify(unique);
+  if (store) store.setItem(DELETED_KEY, raw);
+  else memory.deleted = raw;
+};
+
+export const isDeletedId = (id: string): boolean => loadDeletedIds().includes(id);
 
 export const loadEntries = (): MudrecEntry[] => {
   const store = bucket();
@@ -210,9 +237,11 @@ export const loadEntries = (): MudrecEntry[] => {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
+    const deleted = new Set(loadDeletedIds());
     return parsed.flatMap((item) => {
       const entry = sanitizeEntry(item);
-      return entry ? [entry] : [];
+      if (!entry || deleted.has(entry.request.request_id)) return [];
+      return [entry];
     });
   } catch {
     return [];

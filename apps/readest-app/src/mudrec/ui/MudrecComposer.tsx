@@ -395,7 +395,9 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
           >
             Цитата продолжается →
           </button>
-          <p className='mudrec-hint'>Клавиша C — запомнить кусок и выделить продолжение на следующей странице.</p>
+          <p className='mudrec-hint'>
+            Клавиша C — запомнить кусок и выделить продолжение на следующей странице.
+          </p>
         </div>
         {MUDREC_COMMANDS.map((command) => (
           <button

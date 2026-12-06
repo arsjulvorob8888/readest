@@ -188,12 +188,31 @@ const withAnswerDiaryBody = (entry: MudrecEntry, body: unknown): MudrecEntry => 
   return { ...entry, answerDiary: read.diary };
 };
 
+/** Локальная правка не затирается ответом реле. */
+const keepLocalEdit = (before: MudrecEntry, after: MudrecEntry): MudrecEntry => {
+  if (!before.edited) return after;
+  return {
+    ...after,
+    edited: true,
+    ...(before.diaryStale ? { diaryStale: true } : {}),
+    answer: before.answer,
+    request: {
+      ...after.request,
+      quote: before.request.quote,
+      thought: before.request.thought,
+    },
+  };
+};
+
+export const omitDeleted = (entries: MudrecEntry[], deleted: ReadonlySet<string>): MudrecEntry[] =>
+  entries.filter((entry) => !deleted.has(entry.request.request_id));
+
 export const applyAnswers = (entries: MudrecEntry[], answers: MudrecAnswer[]): MudrecEntry[] => {
   const byId = new Map(answers.map((answer) => [answer.request_id, answer]));
   return entries.map((entry) => {
     const answer = byId.get(entry.request.request_id);
     if (!answer) return entry;
-    if (answer.status === 'pending') return withAnswerDiary(entry, answer);
+    if (answer.status === 'pending') return keepLocalEdit(entry, withAnswerDiary(entry, answer));
     if (
       entry.diaryWrite &&
       entry.diaryWrite.state !== 'writing' &&
@@ -206,36 +225,39 @@ export const applyAnswers = (entries: MudrecEntry[], answers: MudrecAnswer[]): M
       (entry.mentor?.state === 'queued_offline' || entry.mentor?.state === 'auth_error') &&
       !tellsResult
     ) {
-      return withAnswerDiary(entry, answer);
+      return keepLocalEdit(entry, withAnswerDiary(entry, answer));
     }
     if (isDiary(entry) && (entry.diaryWrite?.state === 'written' || answer.status === 'diary')) {
-      return {
+      return keepLocalEdit(entry, {
         ...entry,
         status: 'diary',
         answer: answer.answer ?? entry.answer,
         error: undefined,
         notice: undefined,
         delivery: 'sent',
-      };
+      });
     }
     const status = !isDiary(entry) && answer.status === 'diary' ? 'answered' : answer.status;
-    return withAnswerDiary(
-      {
-        ...entry,
-        status,
-        answer: answer.answer,
-        error: status === 'error' ? answer.error || 'Ошибка реле' : undefined,
-        notice: undefined,
-        delivery: 'sent',
-        mentor: entry.mentor
-          ? {
-              ...entry.mentor,
-              state: status === 'answered' ? 'answered' : entry.mentor.state,
-              relayDown: false,
-            }
-          : undefined,
-      },
-      answer,
+    return keepLocalEdit(
+      entry,
+      withAnswerDiary(
+        {
+          ...entry,
+          status,
+          answer: answer.answer,
+          error: status === 'error' ? answer.error || 'Ошибка реле' : undefined,
+          notice: undefined,
+          delivery: 'sent',
+          mentor: entry.mentor
+            ? {
+                ...entry.mentor,
+                state: status === 'answered' ? 'answered' : entry.mentor.state,
+                relayDown: false,
+              }
+            : undefined,
+        },
+        answer,
+      ),
     );
   });
 };

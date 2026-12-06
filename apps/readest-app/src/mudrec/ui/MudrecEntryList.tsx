@@ -60,13 +60,24 @@ const diaryBadge = (entry: MudrecEntry): { text: string; tone: 'queued' | 'bad' 
   return { text: DIARY_UNREACHABLE_LABEL, tone: 'bad' };
 };
 
+export interface CardEditFields {
+  quote: string;
+  thought: string;
+  answer: string;
+}
+
 export const MudrecEntryList: React.FC<{
   entries: MudrecEntry[];
   now?: number;
   relayUnreachable?: boolean;
-  onSaveDiary?: (requestId: string) => Promise<void>;
-}> = ({ entries, now = Date.now(), relayUnreachable = false, onSaveDiary }) => {
+  onSaveDiary?: (requestId: string, options?: { force?: boolean }) => Promise<void>;
+  onUpdate?: (requestId: string, fields: CardEditFields) => void;
+  onDelete?: (requestId: string) => void;
+}> = ({ entries, now = Date.now(), relayUnreachable = false, onSaveDiary, onUpdate, onDelete }) => {
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<CardEditFields>({ quote: '', thought: '', answer: '' });
   if (entries.length === 0) {
     return (
       <p className='mudrec-hint' style={{ padding: '24px 16px' }}>
@@ -87,6 +98,11 @@ export const MudrecEntryList: React.FC<{
               ? ANSWER_DIARY_QUEUED_LABEL
               : null;
         const showSaveButton = !diaryCommand && !saveBadge;
+        const written =
+          saved?.state === 'written' ||
+          (diaryCommand && (entry.diaryWrite?.state === 'written' || entry.status === 'diary'));
+        const id = entry.request.request_id;
+        const editing = editingId === id;
         const statusText =
           badge || entry.mentor?.state === 'auth_error' || entry.status === 'pending'
             ? null
@@ -106,7 +122,53 @@ export const MudrecEntryList: React.FC<{
             className='mudrec-card'
           >
             <div className='mudrec-meta'>
-              <span>{entry.request.command}</span>
+              <span className='mudrec-command'>{entry.request.command}</span>
+              {entry.edited && <span className='mudrec-edited'>изменено</span>}
+              <span className='mudrec-card-tools'>
+                <button
+                  type='button'
+                  className='mudrec-icon-btn'
+                  title='Редактировать'
+                  aria-label='Редактировать'
+                  onClick={() => {
+                    setConfirmId(null);
+                    setEditingId(id);
+                    setDraft({
+                      quote: entry.request.quote,
+                      thought: entry.request.thought,
+                      answer: entry.answer ?? '',
+                    });
+                  }}
+                >
+                  <svg width='14' height='14' viewBox='0 0 16 16' aria-hidden>
+                    <path
+                      d='M11.2 1.8l3 3L5.2 13.8H2.2v-3L11.2 1.8z'
+                      fill='none'
+                      stroke='currentColor'
+                      strokeWidth='1.4'
+                    />
+                  </svg>
+                </button>
+                <button
+                  type='button'
+                  className='mudrec-icon-btn'
+                  title='Удалить карточку'
+                  aria-label='Удалить карточку'
+                  onClick={() => {
+                    setEditingId(null);
+                    setConfirmId(id);
+                  }}
+                >
+                  <svg width='14' height='14' viewBox='0 0 16 16' aria-hidden>
+                    <path
+                      d='M3 4h10M6 4V2.5h4V4M4.5 4l.7 9h5.6l.7-9'
+                      fill='none'
+                      stroke='currentColor'
+                      strokeWidth='1.4'
+                    />
+                  </svg>
+                </button>
+              </span>
               <span className='mudrec-meta-side'>
                 {statusText && <span className='mudrec-badge'>{statusText}</span>}
                 {badge && (
@@ -135,7 +197,6 @@ export const MudrecEntryList: React.FC<{
                       savingId === entry.request.request_id
                     }
                     onClick={() => {
-                      const id = entry.request.request_id;
                       setSavingId(id);
                       void Promise.resolve(onSaveDiary?.(id)).finally(() => setSavingId(null));
                     }}
@@ -143,15 +204,121 @@ export const MudrecEntryList: React.FC<{
                     В дневник
                   </button>
                 )}
+                {written && entry.diaryStale && (
+                  <button
+                    type='button'
+                    className='mudrec-diary-btn mudrec-readd-strong'
+                    data-testid='mudrec-rewrite-diary'
+                    onClick={() => {
+                      setSavingId(id);
+                      void Promise.resolve(onSaveDiary?.(id, { force: true })).finally(() =>
+                        setSavingId(null),
+                      );
+                    }}
+                  >
+                    Записать исправленную версию
+                  </button>
+                )}
+                {written && !entry.diaryStale && (
+                  <button
+                    type='button'
+                    className='mudrec-readd'
+                    data-testid='mudrec-readd-diary'
+                    title='Добавить в дневник ещё раз'
+                    onClick={() => {
+                      setSavingId(id);
+                      void Promise.resolve(onSaveDiary?.(id, { force: true })).finally(() =>
+                        setSavingId(null),
+                      );
+                    }}
+                  >
+                    Добавить в дневник ещё раз
+                  </button>
+                )}
               </span>
             </div>
-            <blockquote
-              ref={keepSelectionGesture}
-              className='mudrec-quote mudrec-selectable'
-              data-mudrec-selectable=''
-            >
-              «{entry.request.quote}»
-            </blockquote>
+            {confirmId === id && (
+              <p className='mudrec-confirm' role='alertdialog' aria-label='Удалить карточку'>
+                Удалить карточку? Запись в дневнике, если она есть, останется.
+                <button type='button' className='mudrec-diary-btn' onClick={() => onDelete?.(id)}>
+                  Удалить
+                </button>
+                <button type='button' className='mudrec-readd' onClick={() => setConfirmId(null)}>
+                  Отмена
+                </button>
+              </p>
+            )}
+            {editing && (
+              <form
+                className='mudrec-edit'
+                data-mudrec-editing=''
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  onUpdate?.(id, draft);
+                  setEditingId(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setEditingId(null);
+                  }
+                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    onUpdate?.(id, draft);
+                    setEditingId(null);
+                  }
+                }}
+              >
+                <label className='mudrec-hint'>
+                  Цитата
+                  <textarea
+                    className='mudrec-field'
+                    aria-label='Цитата'
+                    rows={3}
+                    value={draft.quote}
+                    onChange={(event) => setDraft({ ...draft, quote: event.target.value })}
+                  />
+                </label>
+                <label className='mudrec-hint'>
+                  Моя мысль
+                  <textarea
+                    className='mudrec-field'
+                    aria-label='Моя мысль'
+                    rows={2}
+                    value={draft.thought}
+                    onChange={(event) => setDraft({ ...draft, thought: event.target.value })}
+                  />
+                </label>
+                <label className='mudrec-hint'>
+                  Ответ
+                  <textarea
+                    className='mudrec-field'
+                    aria-label='Ответ'
+                    rows={4}
+                    value={draft.answer}
+                    onChange={(event) => setDraft({ ...draft, answer: event.target.value })}
+                  />
+                </label>
+                <div className='mudrec-actions'>
+                  <button type='submit' className='mudrec-diary-btn'>
+                    Сохранить
+                  </button>
+                  <button type='button' className='mudrec-readd' onClick={() => setEditingId(null)}>
+                    Отмена
+                  </button>
+                </div>
+              </form>
+            )}
+            {!editing && (
+              <blockquote
+                ref={keepSelectionGesture}
+                className='mudrec-quote mudrec-selectable'
+                data-mudrec-selectable=''
+              >
+                «{entry.request.quote}»
+              </blockquote>
+            )}
             {entry.request.image?.data && (
               <img
                 className='mudrec-thumb'
@@ -175,7 +342,7 @@ export const MudrecEntryList: React.FC<{
                 {saved.message}
               </p>
             )}
-            {entry.request.thought && (
+            {!editing && entry.request.thought && (
               <p
                 ref={keepSelectionGesture}
                 className='mudrec-note mudrec-selectable'
@@ -194,7 +361,7 @@ export const MudrecEntryList: React.FC<{
                 {entry.error}
               </p>
             )}
-            {entry.answer && (
+            {!editing && entry.answer && (
               <div
                 ref={keepSelectionGesture}
                 className='mudrec-answer mudrec-selectable'

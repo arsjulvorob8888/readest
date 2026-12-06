@@ -150,6 +150,10 @@ export interface MudrecEntry {
   /** Только у команд, кроме «В дневник». Бейдж появляется после кнопки. */
   answerDiary?: AnswerDiary;
   mentor?: MentorTrack;
+  /** Локальная правка цитаты, мысли или ответа. */
+  edited?: boolean;
+  /** Правка ещё не отправлялась в дневник после последней записи. */
+  diaryStale?: boolean;
 }
 
 export interface MudrecSelectionInput {
