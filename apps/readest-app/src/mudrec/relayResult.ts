@@ -48,12 +48,15 @@ const DIARY_ERROR_FALLBACK: Record<string, string> = {
   replay_held: 'Повтор этой записи остановлен.',
 };
 
+export const diaryErrorText = (code: string | undefined): string | undefined =>
+  code ? DIARY_ERROR_FALLBACK[code] : undefined;
+
 export const diaryWriteFromBody = (body: unknown): DiaryWrite => {
   if (!body || typeof body !== 'object') return { state: 'written' };
   const diaryError = text(pick(body, 'diary_error'));
   if (diaryError) {
     const path = text(pick(body, 'diary_path'));
-    const message = text(pick(body, 'message')) ?? DIARY_ERROR_FALLBACK[diaryError];
+    const message = text(pick(body, 'message')) ?? diaryErrorText(diaryError);
     const detail = message ?? (path ? diaryNotFoundToast(path) : undefined);
     return {
       state: 'error',

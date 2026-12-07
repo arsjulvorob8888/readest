@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 import {
   ANSWER_LATE_MESSAGE,
@@ -53,10 +53,17 @@ const keepSelectionGesture = (node: HTMLElement | null) => {
   node.addEventListener('pointerdown', (event) => event.stopPropagation());
 };
 
+const queueText = (fallback: string, message?: string): string => {
+  if (!message) return fallback;
+  if (message.startsWith('В очереди')) return message;
+  return `В очереди: ${message}`;
+};
+
 const diaryBadge = (entry: MudrecEntry): { text: string; tone: 'queued' | 'bad' } | null => {
   const write = entry.diaryWrite;
   if (!write || write.state === 'writing' || write.state === 'written') return null;
-  if (write.state === 'queued') return { text: DIARY_QUEUED_LABEL, tone: 'queued' };
+  if (write.state === 'queued')
+    return { text: queueText(DIARY_QUEUED_LABEL, write.detail), tone: 'queued' };
   if (write.state === 'error') return { text: DIARY_ERROR_LABEL, tone: 'bad' };
   return { text: DIARY_UNREACHABLE_LABEL, tone: 'bad' };
 };
@@ -87,6 +94,17 @@ export const MudrecEntryList: React.FC<{
   onSynthesizeTopic,
 }) => {
   const [savingId, setSavingId] = useState<string | null>(null);
+  const savingRef = useRef(new Set<string>());
+  const beginSave = (id: string, options?: { force?: boolean }) => {
+    if (savingRef.current.has(id)) return;
+    savingRef.current.add(id);
+    setSavingId(id);
+    const task = options ? onSaveDiary?.(id, options) : onSaveDiary?.(id);
+    void Promise.resolve(task).finally(() => {
+      savingRef.current.delete(id);
+      setSavingId((current) => (current === id ? null : current));
+    });
+  };
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardEditFields>({ quote: '', thought: '', answer: '' });
@@ -107,8 +125,9 @@ export const MudrecEntryList: React.FC<{
           saved?.state === 'written'
             ? STATUS_LABEL.diary
             : saved?.state === 'queued'
-              ? ANSWER_DIARY_QUEUED_LABEL
+              ? queueText(ANSWER_DIARY_QUEUED_LABEL, saved.message)
               : null;
+        const retryQueued = badge?.tone === 'queued' || saved?.state === 'queued';
         const showSaveButton = !diaryCommand && !saveBadge;
         const written =
           saved?.state === 'written' ||
@@ -213,6 +232,20 @@ export const MudrecEntryList: React.FC<{
                     {saveBadge}
                   </span>
                 )}
+                {retryQueued && (
+                  <button
+                    type='button'
+                    className='mudrec-diary-btn mudrec-retry'
+                    data-testid='mudrec-retry-diary'
+                    title='Отправить запись в дневник ещё раз'
+                    aria-busy={savingId === id}
+                    disabled={savingId === id}
+                    onClick={() => beginSave(id)}
+                  >
+                    {savingId === id ? <i className='mudrec-dot' aria-hidden /> : null}
+                    Повторить сейчас
+                  </button>
+                )}
                 {showSaveButton && (
                   <button
                     type='button'
@@ -224,10 +257,7 @@ export const MudrecEntryList: React.FC<{
                       !entry.answer ||
                       savingId === entry.request.request_id
                     }
-                    onClick={() => {
-                      setSavingId(id);
-                      void Promise.resolve(onSaveDiary?.(id)).finally(() => setSavingId(null));
-                    }}
+                    onClick={() => beginSave(id)}
                   >
                     В дневник
                   </button>
@@ -237,12 +267,7 @@ export const MudrecEntryList: React.FC<{
                     type='button'
                     className='mudrec-diary-btn mudrec-readd-strong'
                     data-testid='mudrec-rewrite-diary'
-                    onClick={() => {
-                      setSavingId(id);
-                      void Promise.resolve(onSaveDiary?.(id, { force: true })).finally(() =>
-                        setSavingId(null),
-                      );
-                    }}
+                    onClick={() => beginSave(id, { force: true })}
                   >
                     Записать исправленную версию
                   </button>
@@ -253,12 +278,7 @@ export const MudrecEntryList: React.FC<{
                     className='mudrec-readd'
                     data-testid='mudrec-readd-diary'
                     title='Добавить в дневник ещё раз'
-                    onClick={() => {
-                      setSavingId(id);
-                      void Promise.resolve(onSaveDiary?.(id, { force: true })).finally(() =>
-                        setSavingId(null),
-                      );
-                    }}
+                    onClick={() => beginSave(id, { force: true })}
                   >
                     Добавить в дневник ещё раз
                   </button>

@@ -27,6 +27,14 @@ export const MENTOR_SLOW_AFTER_MS = 10 * 60 * 1000;
 /** Опрос GET /status, пока карточка в queued_offline. */
 export const MENTOR_STATUS_POLL_MS = 30 * 1000;
 
+/** Пока карточка «В дневник» в очереди: GET /status, не чаще чем раз в этот срок. */
+export const DIARY_QUEUE_POLL_MS = 12 * 1000;
+
+/** rate_limited не закрывает карточку: следующая проверка через пару секунд. */
+export const DIARY_RATE_LIMIT_RETRY_MS = 2 * 1000;
+
+export const DIARY_RATE_LIMIT_LABEL = 'Повтор через пару секунд';
+
 /**
  * POST /command ждёт дольше минуты: медленное реле не должно выглядеть как обрыв.
  * Обрыв по этому времени — повод для редкого повтора, не для новой записи каждый опрос.

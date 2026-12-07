@@ -1,8 +1,15 @@
-import { fetchAnswers, fetchStatus, postCommand, type RelayFetch } from './client';
+import {
+  fetchAnswers,
+  fetchStatus,
+  postCommand,
+  type DiarySaveResult,
+  type RelayFetch,
+} from './client';
 import { commandById } from './commands';
 import {
   COMMAND_RETRY_BACKOFF_MS,
   COMMAND_RETRY_LIMIT,
+  DIARY_RATE_LIMIT_LABEL,
   HISTORY_LIMIT,
   MENTOR_STATUS_POLL_MS,
   RELAY_DOWN_MESSAGE,
@@ -28,8 +35,8 @@ const cap = (entries: MudrecEntry[]): MudrecEntry[] => entries.slice(0, HISTORY_
 
 const isDiary = (entry: MudrecEntry) => entry.request.command === DIARY_COMMAND;
 
+/** `queued` не терминален: реле само дописывает дневник, читалка обязана переспросить GET /status. */
 const terminalDiary = (entry: MudrecEntry) =>
-  entry.diaryWrite?.state === 'queued' ||
   entry.diaryWrite?.state === 'error' ||
   (entry.diaryWrite?.state === 'unreachable' && entry.delivery === 'sent');
 
@@ -171,16 +178,32 @@ const withoutAnswerDiary = (entry: MudrecEntry): MudrecEntry => {
 const withAnswerDiary = (entry: MudrecEntry, answer: MudrecAnswer): MudrecEntry => {
   if (isDiary(entry) || !answer.diary) return entry;
   if (answer.diary === 'none') return withoutAnswerDiary(entry);
-  if (answer.diary === 'error') {
+  if (answer.diary === 'error' || answer.diary === 'queued') {
     return {
       ...entry,
       answerDiary: {
-        state: 'error',
+        state: answer.diary,
         ...(answer.diaryMessage ? { message: answer.diaryMessage } : {}),
       },
     };
   }
   return { ...entry, answerDiary: { state: answer.diary } };
+};
+
+/** queued у команды «В дневник» обновляется тем же полем diary, что и ответ. */
+const queuedDiaryWriteFromAnswer = (entry: MudrecEntry, answer: MudrecAnswer): MudrecEntry => {
+  if (answer.diary === 'written') return withDiary(entry, { state: 'written' }, 'sent');
+  if (answer.diary === 'error') {
+    return withDiary(
+      entry,
+      { state: 'error', ...(answer.diaryMessage ? { detail: answer.diaryMessage } : {}) },
+      'sent',
+    );
+  }
+  if (answer.diary === 'queued' && answer.diaryMessage) {
+    return withDiary(entry, { state: 'queued', detail: answer.diaryMessage }, entry.delivery);
+  }
+  return entry;
 };
 
 const withAnswerDiaryBody = (entry: MudrecEntry, body: unknown): MudrecEntry => {
@@ -215,6 +238,9 @@ export const applyAnswers = (entries: MudrecEntry[], answers: MudrecAnswer[]): M
   return entries.map((entry) => {
     const answer = byId.get(entry.request.request_id);
     if (!answer) return entry;
+    if (entry.diaryWrite?.state === 'queued') {
+      return keepLocalEdit(entry, queuedDiaryWriteFromAnswer(entry, answer));
+    }
     if (answer.status === 'pending') return keepLocalEdit(entry, withAnswerDiary(entry, answer));
     if (
       entry.diaryWrite &&
@@ -543,4 +569,159 @@ export const pullAnswers = async (
   } catch {
     return { entries, relayUnreachable: true };
   }
+};
+
+const diaryQueued = (entry: MudrecEntry): boolean =>
+  entry.answerDiary?.state === 'queued' || entry.diaryWrite?.state === 'queued';
+
+export const hasDiaryQueue = (entries: MudrecEntry[]): boolean => entries.some(diaryQueued);
+
+const rateLimitedBody = (body: unknown): boolean => {
+  if (!body || typeof body !== 'object') return false;
+  return (body as { diary_error?: unknown }).diary_error === 'rate_limited';
+};
+
+const messageOf = (body: unknown): string | undefined => {
+  if (!body || typeof body !== 'object') return undefined;
+  const message = (body as { message?: unknown }).message;
+  return typeof message === 'string' && message.length > 0 ? message : undefined;
+};
+
+/**
+ * GET /status?id= для карточек в очереди.
+ * diary:written проходит через withDiary, error становится терминальным, queued остаётся в опросе.
+ */
+export const pullDiaryStatus = async (
+  entries: MudrecEntry[],
+  relayUrl: string,
+  fetchImpl?: RelayFetch,
+): Promise<{ entries: MudrecEntry[]; retrySoon: boolean }> => {
+  let retrySoon = false;
+  const next: MudrecEntry[] = [];
+  for (const entry of entries) {
+    if (entry.diaryWrite?.state !== 'queued' && entry.answerDiary?.state !== 'queued') {
+      next.push(entry);
+      continue;
+    }
+    try {
+      const body = await fetchStatus(relayUrl, entry.request.request_id, fetchImpl);
+      if (rateLimitedBody(body)) {
+        retrySoon = true;
+        next.push(applyDiaryField(entry, 'queued', messageOf(body) || DIARY_RATE_LIMIT_LABEL));
+        continue;
+      }
+      const read = readAnswerDiary(body);
+      if (read.kind !== 'set') {
+        next.push(entry);
+        continue;
+      }
+      next.push(applyDiaryField(entry, read.diary.state, read.diary.message));
+    } catch (error) {
+      if (error instanceof MudrecRelayError && error.status === 429) {
+        retrySoon = true;
+        next.push(queuedAfterRateLimit(entry));
+        continue;
+      }
+      next.push(entry);
+    }
+  }
+  return { entries: next, retrySoon };
+};
+
+const queuedAfterRateLimit = (entry: MudrecEntry): MudrecEntry =>
+  applyDiaryField(entry, 'queued', DIARY_RATE_LIMIT_LABEL);
+
+const applyDiaryField = (
+  entry: MudrecEntry,
+  state: 'written' | 'queued' | 'error',
+  message?: string,
+): MudrecEntry => {
+  let next = entry;
+  if (entry.diaryWrite?.state === 'queued') {
+    if (state === 'written') next = withDiary(next, { state: 'written' }, 'sent');
+    else if (state === 'error') {
+      next = withDiary(next, { state: 'error', ...(message ? { detail: message } : {}) }, 'sent');
+    } else if (message && message !== entry.diaryWrite.detail) {
+      next = withDiary(next, { state: 'queued', detail: message }, next.delivery);
+    }
+  }
+  if (entry.answerDiary?.state === 'queued' && next.answerDiary?.state === 'queued') {
+    if (state === 'written' || state === 'error' || message !== entry.answerDiary.message) {
+      next = {
+        ...next,
+        answerDiary: { state, ...(message ? { message } : {}) },
+      };
+    }
+  }
+  return next;
+};
+
+/** На свежую карточку переносится только смена очереди, локальная правка остаётся. */
+export const applyDiaryQueueUpdate = (latest: MudrecEntry, refreshed: MudrecEntry): MudrecEntry => {
+  let next = latest;
+  if (latest.diaryWrite?.state === 'queued' && refreshed.diaryWrite) {
+    if (refreshed.diaryWrite.state === 'written') {
+      next = {
+        ...next,
+        status: 'diary',
+        delivery: 'sent',
+        diaryWrite: { state: 'written' },
+        error: undefined,
+        notice: undefined,
+      };
+    } else if (refreshed.diaryWrite.state === 'error') {
+      next = {
+        ...next,
+        status: 'error',
+        diaryWrite: refreshed.diaryWrite,
+        error: undefined,
+        notice: undefined,
+      };
+    } else if (refreshed.diaryWrite.detail !== latest.diaryWrite.detail) {
+      next = { ...next, diaryWrite: refreshed.diaryWrite };
+    }
+  }
+  if (latest.answerDiary?.state === 'queued') {
+    const diary = refreshed.answerDiary;
+    const same =
+      diary?.state === latest.answerDiary.state && diary?.message === latest.answerDiary.message;
+    if (!same) {
+      if (diary) next = { ...next, answerDiary: diary };
+      else next = withoutAnswerDiary(next);
+    }
+  }
+  return next;
+};
+
+/** Повтор POST /diary/save. У команды «В дневник» плашка живёт в diaryWrite. */
+export const entryAfterDiarySave = (entry: MudrecEntry, result: DiarySaveResult): MudrecEntry => {
+  if (result.retrySoon) {
+    if (entry.diaryWrite?.state === 'queued') return queuedAfterRateLimit(entry);
+    if (entry.answerDiary?.state === 'queued') {
+      return {
+        ...entry,
+        answerDiary: { state: 'queued', message: result.message || DIARY_RATE_LIMIT_LABEL },
+      };
+    }
+    return { ...entry, notice: result.message || DIARY_RATE_LIMIT_LABEL };
+  }
+  const wrote = result.state === 'written' || result.state === 'queued';
+  if (isDiary(entry) && entry.diaryWrite?.state === 'queued') {
+    const write: DiaryWrite =
+      result.state === 'written'
+        ? { state: 'written' }
+        : result.state === 'queued'
+          ? { state: 'queued', ...(result.message ? { detail: result.message } : {}) }
+          : { state: 'error', ...(result.message ? { detail: result.message } : {}) };
+    const saved = withDiary(entry, write, 'sent');
+    return wrote ? { ...saved, diaryStale: false } : saved;
+  }
+  return {
+    ...entry,
+    ...(wrote ? { diaryStale: false } : {}),
+    answerDiary: {
+      state: result.state,
+      ...(result.message ? { message: result.message } : {}),
+    },
+  };
 };

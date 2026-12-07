@@ -1,6 +1,11 @@
-import { RELAY_DOWN_MESSAGE } from './messages';
+import { DIARY_RATE_LIMIT_LABEL, RELAY_DOWN_MESSAGE } from './messages';
 import { imageForWire } from './payload';
-import { DIARY_SAVE_UPDATE_RELAY, MENTOR_RELAY_DOWN_LABEL, diaryFieldFrom } from './relayResult';
+import {
+  DIARY_SAVE_UPDATE_RELAY,
+  MENTOR_RELAY_DOWN_LABEL,
+  diaryErrorText,
+  diaryFieldFrom,
+} from './relayResult';
 import { isRetryableStatus, MudrecRelayError, relayEndpoint } from './relayUrl';
 import type { AnswerDiary, MudrecAnswer, MudrecCommandRequest, MudrecStatus } from './types';
 import { MUDREC_STATUSES } from './types';
@@ -53,6 +58,12 @@ const readJson = async (response: RelayResponse): Promise<unknown> => {
   } catch {
     return null;
   }
+};
+
+const bodyText = (body: unknown, key: string): string | undefined => {
+  if (!body || typeof body !== 'object') return undefined;
+  const value = (body as { [name: string]: unknown })[key];
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
 };
 
 export const postCommand = async (
@@ -116,6 +127,8 @@ export const fetchStatus = async (
 export interface DiarySaveResult {
   state: AnswerDiary['state'];
   message?: string;
+  /** Слишком часто. Карточка остаётся в очереди, повтор через пару секунд. */
+  retrySoon?: boolean;
 }
 
 export interface DiarySaveOverride {
@@ -160,20 +173,31 @@ export const postDiarySave = async (
     return { state: 'error', message: MENTOR_RELAY_DOWN_LABEL };
   }
   if (response.status === 404) return { state: 'error', message: DIARY_SAVE_UPDATE_RELAY };
-  if (!response.ok) return { state: 'error', message: MENTOR_RELAY_DOWN_LABEL };
   const body = await readJson(response);
+  const message = bodyText(body, 'message');
+  const diaryError = bodyText(body, 'diary_error');
+  if (response.status === 429 || diaryError === 'rate_limited') {
+    return {
+      state: 'queued',
+      message: message || DIARY_RATE_LIMIT_LABEL,
+      retrySoon: true,
+    };
+  }
+  const explained = message ?? diaryErrorText(diaryError);
+  if (!response.ok) return { state: 'error', message: explained ?? MENTOR_RELAY_DOWN_LABEL };
   const diary =
     body && typeof body === 'object'
       ? diaryFieldFrom((body as { diary?: unknown }).diary)
       : undefined;
-  const message =
-    body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string'
-      ? (body as { message: string }).message
-      : undefined;
   if (diary === 'written') return { state: 'written' };
-  if (diary === 'queued') return { state: 'queued' };
-  if (diary === 'error') return { state: 'error', ...(message ? { message } : {}) };
-  return { state: 'error', ...(message ? { message } : { message: DIARY_SAVE_UPDATE_RELAY }) };
+  if (diary === 'queued') return { state: 'queued', ...(message ? { message } : {}) };
+  if (diary === 'error' || bodyText(body, 'diary_error')) {
+    return { state: 'error', ...(explained ? { message: explained } : {}) };
+  }
+  return {
+    state: 'error',
+    ...(explained ? { message: explained } : { message: DIARY_SAVE_UPDATE_RELAY }),
+  };
 };
 
 const isStatus = (value: unknown): value is MudrecStatus =>
@@ -206,7 +230,8 @@ const parseAnswer = (value: unknown): MudrecAnswer | null => {
   const answer = text(pick(value, 'answer'));
   const error = text(pick(value, 'error'));
   const diary = diaryFieldFrom(pick(value, 'diary'));
-  const diaryMessage = diary === 'error' ? text(pick(value, 'message')) : undefined;
+  const diaryMessage =
+    diary === 'error' || diary === 'queued' ? text(pick(value, 'message')) : undefined;
   const diaryFields = {
     ...(diary ? { diary } : {}),
     ...(diaryMessage ? { diaryMessage } : {}),

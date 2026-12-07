@@ -1,8 +1,18 @@
 import { create } from 'zustand';
 
 import { postDiarySave } from './client';
-import { pullAnswers, pullMentorStatus, enqueueAndSend, retryQueued, omitDeleted } from './queue';
-import { DEFAULT_RELAY_URL } from './messages';
+import {
+  pullAnswers,
+  pullMentorStatus,
+  pullDiaryStatus,
+  enqueueAndSend,
+  retryQueued,
+  omitDeleted,
+  hasDiaryQueue,
+  applyDiaryQueueUpdate,
+  entryAfterDiarySave,
+} from './queue';
+import { DEFAULT_RELAY_URL, DIARY_RATE_LIMIT_RETRY_MS } from './messages';
 import { MudrecRelayError } from './relayUrl';
 import {
   loadDeletedIds,
@@ -28,6 +38,9 @@ const mergeTick = (
     if (!next) return entry;
     if (next.diaryWrite?.state === 'writing' && entry.diaryWrite?.state !== 'writing') return entry;
     if (next.delivery === 'queued' && entry.delivery === 'sent') return entry;
+    if (entry.diaryWrite?.state === 'written' && next.diaryWrite?.state !== 'written') return entry;
+    if (entry.answerDiary?.state === 'written' && next.answerDiary?.state !== 'written')
+      return entry;
     return next;
   });
 };
@@ -42,8 +55,10 @@ interface MudrecState {
   setRelayUrl: (url: string) => { ok: true; url: string } | { ok: false; message: string };
   resetRelayUrl: () => void;
   submit: (input: MudrecSelectionInput) => Promise<{ ok: boolean; message?: string }>;
-  /** Кнопка «В дневник». force — новая запись. Правка уходит в override. */
+  /** Кнопка «В дневник» и «Повторить сейчас». force — новая запись. Правка уходит в override. */
   saveToDiary: (requestId: string, options?: { force?: boolean }) => Promise<void>;
+  /** GET /status для карточек «В дневник» в очереди. */
+  refreshDiaryQueue: () => Promise<void>;
   updateCard: (
     requestId: string,
     fields: { quote: string; thought: string; answer: string },
@@ -56,6 +71,18 @@ interface MudrecState {
 
 const withoutDeleted = (entries: MudrecEntry[]): MudrecEntry[] =>
   omitDeleted(entries, new Set(loadDeletedIds()));
+
+const diarySaveInflight = new Map<string, Promise<void>>();
+let diaryStatusInflight: Promise<void> | null = null;
+let diaryRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+const scheduleDiaryRetry = (retry: () => Promise<void>) => {
+  if (typeof window === 'undefined' || diaryRetryTimer) return;
+  diaryRetryTimer = setTimeout(() => {
+    diaryRetryTimer = null;
+    void retry();
+  }, DIARY_RATE_LIMIT_RETRY_MS);
+};
 
 export const useMudrecStore = create<MudrecState>((set, get) => ({
   entries: [],
@@ -99,35 +126,41 @@ export const useMudrecStore = create<MudrecState>((set, get) => ({
     set({ entries, relayUnreachable });
     return { ok: !result.message, message: result.message };
   },
-  saveToDiary: async (requestId, options) => {
-    const current = get().entries.find((entry) => entry.request.request_id === requestId);
-    if (!current) return;
-    const override = current.edited
-      ? {
-          quote: current.request.quote,
-          thought: current.request.thought,
-          ...(current.answer !== undefined ? { answer: current.answer } : {}),
-        }
-      : undefined;
-    const result = await postDiarySave(get().relayUrl, requestId, undefined, {
-      force: options?.force,
-      override,
+  saveToDiary: (requestId, options) => {
+    const pending = diarySaveInflight.get(requestId);
+    if (pending) return pending;
+    let finish: () => void = () => {};
+    const work = new Promise<void>((resolve) => {
+      finish = resolve;
     });
-    const wrote = result.state === 'written' || result.state === 'queued';
-    const entries = get().entries.map((entry) =>
-      entry.request.request_id === requestId
-        ? {
-            ...entry,
-            ...(wrote ? { diaryStale: false } : {}),
-            answerDiary: {
-              state: result.state,
-              ...(result.message ? { message: result.message } : {}),
-            },
-          }
-        : entry,
-    );
-    saveEntries(entries);
-    set({ entries });
+    diarySaveInflight.set(requestId, work);
+    void (async () => {
+      try {
+        const current = get().entries.find((entry) => entry.request.request_id === requestId);
+        if (!current) return;
+        const override = current.edited
+          ? {
+              quote: current.request.quote,
+              thought: current.request.thought,
+              ...(current.answer !== undefined ? { answer: current.answer } : {}),
+            }
+          : undefined;
+        const result = await postDiarySave(get().relayUrl, requestId, undefined, {
+          force: options?.force,
+          override,
+        });
+        const entries = get().entries.map((entry) =>
+          entry.request.request_id === requestId ? entryAfterDiarySave(entry, result) : entry,
+        );
+        saveEntries(entries);
+        set({ entries });
+        if (result.retrySoon) scheduleDiaryRetry(() => get().refreshDiaryQueue());
+      } finally {
+        if (diarySaveInflight.get(requestId) === work) diarySaveInflight.delete(requestId);
+        finish();
+      }
+    })();
+    return work;
   },
   updateCard: (requestId, fields) => {
     const entries = get().entries.map((entry) =>
@@ -162,6 +195,35 @@ export const useMudrecStore = create<MudrecState>((set, get) => ({
     ];
     saveEntries(entries);
     set({ entries });
+  },
+  refreshDiaryQueue: () => {
+    if (diaryStatusInflight) return diaryStatusInflight;
+    const run = (async () => {
+      const started = get().entries;
+      if (!hasDiaryQueue(started)) return;
+      const refreshed = await pullDiaryStatus(started, get().relayUrl);
+      const latest = get().entries;
+      const startedById = new Map(started.map((entry) => [entry.request.request_id, entry]));
+      const refreshedById = new Map(
+        refreshed.entries.map((entry) => [entry.request.request_id, entry]),
+      );
+      const entries = latest.map((entry) => {
+        const before = startedById.get(entry.request.request_id);
+        const after = refreshedById.get(entry.request.request_id);
+        if (!before || !after || after === before) return entry;
+        return applyDiaryQueueUpdate(entry, after);
+      });
+      if (JSON.stringify(entries) !== JSON.stringify(latest)) {
+        saveEntries(entries);
+        set({ entries });
+      }
+      if (refreshed.retrySoon) scheduleDiaryRetry(() => get().refreshDiaryQueue());
+    })();
+    diaryStatusInflight = run;
+    void run.finally(() => {
+      if (diaryStatusInflight === run) diaryStatusInflight = null;
+    });
+    return run;
   },
   tick: async () => {
     const state = get();
