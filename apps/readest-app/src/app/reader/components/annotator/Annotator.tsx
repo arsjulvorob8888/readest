@@ -446,8 +446,10 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     canShare,
     isSystemDictionarySupported(),
   );
-  // «В дневник» and «Мудрец» are always on the bar, so the color row's compact
-  // threshold counts both: the diary icon plus the label.
+  // «В дневник» is one more icon. «Мудрец» is the label the layout adds on a
+  // single row, or one more icon when the row already wraps. renderedButtonCount
+  // is both of those plus the configured tools.
+  const diaryIconCount = popupActions.includes('diary') ? 1 : 0;
   const renderedButtonCount = popupActions.length;
   const compactToolbar = renderedButtonCount <= 4;
   const highlightOptionsGap = compactToolbar ? 4 : 8;
@@ -467,7 +469,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   // counted with them; «Мудрец» grows the row for its word, or takes an icon
   // slot when the row is already full.
   const toolbarLayout = getSelectionToolbarLayout({
-    toolCount: toolbarToolTypes.length + 1,
+    toolCount: toolbarToolTypes.length + diaryIconCount,
     separatorCount: toolbarGroupStarts.size,
     separatorSize: annotPopupSeparatorSize,
     maxPopupWidth: annotPopupMaxWidth,
@@ -3211,6 +3213,19 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
 
   const popupButtons = [
     ...toolButtons,
+    // The Highlight icon is off the default bar. An existing highlight still
+    // needs Delete, which used to be that same button.
+    ...(selectionAnnotated && !toolbarToolTypes.includes('highlight')
+      ? [
+          {
+            tooltipText: _('Delete Highlight'),
+            Icon: RiDeleteBinLine,
+            separatorBefore: false,
+            disabled: popupSelectionNoCfi,
+            onClick: () => handleHighlight(),
+          },
+        ]
+      : []),
     {
       tooltipText: 'В дневник',
       Icon: PiNotebook,

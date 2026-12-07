@@ -8,7 +8,12 @@ test.describe('Annotation', () => {
     await reader.selectText();
 
     await expect(reader.annotationPopup).toBeVisible();
-    await expect(reader.popupTool('Highlight')).toBeVisible();
+    await expect(reader.popupTool('Highlight')).toHaveCount(0);
+    await expect(reader.popupTool('Search')).toHaveCount(0);
+    await expect(reader.popupTool('Speak')).toHaveCount(0);
+    await expect(reader.popupTool('Select yellow color')).toBeVisible();
+    await expect(reader.popupTool('В дневник')).toBeVisible();
+    await expect(reader.popupTool('Мудрец')).toBeVisible();
   });
 
   test('shares the selected book text as a local QR code', async ({ page, openBook, context }) => {
@@ -136,7 +141,7 @@ test.describe('Annotation', () => {
     // The selection survives the lookup, so its toolbar must come back with
     // it — before the fix the dismiss discarded both.
     await expect(reader.annotationPopup).toBeVisible();
-    await expect(reader.popupTool('Highlight')).toBeVisible();
+    await expect(reader.popupTool('Select yellow color')).toBeVisible();
   });
 
   // The translator and proofread popups keep the selection alive by the same
@@ -155,7 +160,7 @@ test.describe('Annotation', () => {
 
     await expect(reader.translatorPopup).toBeHidden();
     await expect(reader.annotationPopup).toBeVisible();
-    await expect(reader.popupTool('Highlight')).toBeVisible();
+    await expect(reader.popupTool('Select yellow color')).toBeVisible();
   });
 
   test('closing the proofread popup returns to the selection toolbar (#5213)', async ({
@@ -172,7 +177,7 @@ test.describe('Annotation', () => {
 
     await expect(reader.proofreadPopup).toBeHidden();
     await expect(reader.annotationPopup).toBeVisible();
-    await expect(reader.popupTool('Highlight')).toBeVisible();
+    await expect(reader.popupTool('Select yellow color')).toBeVisible();
   });
 
   // The instant dictionary drops the selection only for as long as the lookup is

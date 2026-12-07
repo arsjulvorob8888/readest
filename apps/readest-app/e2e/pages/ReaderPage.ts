@@ -522,7 +522,9 @@ export class ReaderPage extends BasePage {
   }
 
   async highlightSelection(): Promise<void> {
-    await this.popupTool('Highlight').click();
+    // The Highlight icon is off the default bar. The colour row creates the
+    // highlight and leaves the popup open, unlike a colour swatch.
+    await this.popupTool('Select highlight style').click();
   }
 
   /**

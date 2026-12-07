@@ -269,8 +269,8 @@ describe('shouldShowHighlightOptions (#5983)', () => {
     expect(shouldShowHighlightOptions(toolbarWithHighlight, {})).toBe(true);
   });
 
-  test('hidden for a fresh selection when the highlight tool is off the toolbar', () => {
-    expect(shouldShowHighlightOptions(toolbarWithoutHighlight, {})).toBe(false);
+  test('hidden for a fresh selection when a custom toolbar left highlight out', () => {
+    expect(shouldShowHighlightOptions(['copy', 'annotate', 'search'], {})).toBe(false);
   });
 
   test('always shown for an already-annotated selection', () => {
@@ -291,13 +291,35 @@ describe('shouldShowHighlightOptions (#5983)', () => {
     expect(shouldShowHighlightOptions(toolbarWithHighlight, null)).toBe(false);
   });
 
-  test('the default popup hides the color row until the selection is already annotated', () => {
+  test('the default toolbar keeps the colour row without the highlight button', () => {
     const tools = getToolbarToolTypes(undefined, false);
-    expect(shouldShowHighlightOptions(tools, {})).toBe(false);
+    expect(tools).not.toContain('highlight');
+    expect(shouldShowHighlightOptions(tools, {})).toBe(true);
+    expect(shouldShowHighlightOptions(tools, { popup: true })).toBe(false);
     expect(shouldShowHighlightOptions(tools, { annotated: true })).toBe(true);
     expect(shouldShowHighlightOptions(getToolbarToolTypes(['copy', 'highlight'], false), {})).toBe(
       true,
     );
+  });
+
+  test('the default bar stays one row with diary, Мудрец and the colour strip', () => {
+    const tools = getToolbarToolTypes(undefined, false);
+    const layout = getSelectionToolbarLayout({
+      toolCount: tools.length + 1,
+      separatorCount: 0,
+      separatorSize: 12,
+      maxPopupWidth: 300,
+      windowMaxWidth: 1280,
+      toolPitch: 44,
+      rowHeight: 44,
+      highlightMinWidth: 236,
+      allowLabel: true,
+    });
+    expect(layout.rows).toBe(1);
+    expect(layout.showMudrecLabel).toBe(true);
+    expect(layout.width).toBeGreaterThanOrEqual(236);
+    expect(layout.width).toBeGreaterThanOrEqual(tools.length * 32 + 32 + 64);
+    expect(layout.width).toBeLessThanOrEqual(1280);
   });
 });
 

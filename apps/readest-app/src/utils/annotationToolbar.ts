@@ -135,18 +135,31 @@ export const getToolbarGroupStarts = (
   );
 };
 
-// One-tap highlighting (#5983): whenever the highlight tool is on the toolbar,
-// the style/color strip shows as soon as text is selected, so picking a color
-// needs no prior tap on Highlight. A popup-window selection without a CFI
+const sameToolSet = (
+  toolTypes: AnnotationToolType[],
+  expected: readonly AnnotationToolType[],
+): boolean => {
+  if (toolTypes.length !== expected.length) return false;
+  const seen = new Set(toolTypes);
+  return expected.every((type) => seen.has(type));
+};
+
+// One-tap highlighting (#5983): the style/color strip shows as soon as text is
+// selected. The Highlight button is off the default bar, but the strip stays:
+// a reader still picks a colour without that icon. A customised bar that left
+// Highlight out hides the strip. A popup-window selection without a CFI
 // (synthesized footnote text) can't anchor a highlight and keeps the plain
-// bar; an already-annotated selection always gets the strip, as before.
+// bar; an already-annotated selection always gets the strip.
 export const shouldShowHighlightOptions = (
   toolTypes: AnnotationToolType[],
   selection: { annotated?: boolean; popup?: boolean; cfi?: string } | null,
 ): boolean => {
   if (!selection) return false;
   if (selection.annotated) return true;
-  return toolTypes.includes('highlight') && !(selection.popup && !selection.cfi);
+  if (selection.popup && !selection.cfi) return false;
+  return (
+    toolTypes.includes('highlight') || sameToolSet(toolTypes, DEFAULT_ANNOTATION_TOOLBAR_ITEMS)
+  );
 };
 
 // Hidden tools (the "Available" tray), in canonical order.

@@ -6,7 +6,9 @@ import {
   notebookMudrecEnabled,
   type NotebookMudrecSource,
 } from '@/mudrec/notebookPayload';
+import { enqueueAndSend } from '@/mudrec/queue';
 import { buildRequest } from '@/mudrec/payload';
+import type { RelayFetch } from '@/mudrec/client';
 import {
   DIARY_QUEUED_LABEL,
   DIARY_UNREACHABLE_LABEL,
@@ -194,6 +196,42 @@ describe('блокнот → Мудрец', () => {
       book,
       location: reading,
     });
+  });
+});
+
+describe('«В дневник» из блокнота без цитаты', () => {
+  it('реле принимает мысль и пустую цитату тем же POST /command, что и меню', async () => {
+    const calls: Array<{
+      url: string;
+      body: { command?: string; quote?: string; thought?: string };
+    }> = [];
+    const fetchImpl: RelayFetch = async (url, init) => {
+      calls.push({
+        url: String(url),
+        body: JSON.parse(init?.body ?? '{}') as {
+          command?: string;
+          quote?: string;
+          thought?: string;
+        },
+      });
+      return { ok: true, status: 200, json: async () => ({ diary: 'written' }) };
+    };
+    const input = buildNotebookMudrecInput(
+      source({ content: 'мысль из блокнота', selectionStart: 0, selectionEnd: 0 }),
+      'diary',
+    );
+    const result = await enqueueAndSend(input, {
+      relayUrl: 'http://127.0.0.1:8765',
+      entries: [],
+      fetchImpl,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('http://127.0.0.1:8765/command');
+    expect(calls[0]?.body.command).toBe('В дневник');
+    expect(calls[0]?.body.quote).toBe('');
+    expect(calls[0]?.body.thought).toBe('мысль из блокнота');
+    expect(result.entries[0]?.diaryWrite).toEqual({ state: 'written' });
+    expect(result.message).toBeUndefined();
   });
 });
 
