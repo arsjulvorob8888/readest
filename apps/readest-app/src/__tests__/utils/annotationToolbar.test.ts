@@ -269,8 +269,8 @@ describe('shouldShowHighlightOptions (#5983)', () => {
     expect(shouldShowHighlightOptions(toolbarWithHighlight, {})).toBe(true);
   });
 
-  test('hidden for a fresh selection when a custom toolbar left highlight out', () => {
-    expect(shouldShowHighlightOptions(['copy', 'annotate', 'search'], {})).toBe(false);
+  test('stays visible for a fresh selection even when a custom toolbar left highlight out', () => {
+    expect(shouldShowHighlightOptions(['copy', 'annotate', 'search'], {})).toBe(true);
   });
 
   test('always shown for an already-annotated selection', () => {
