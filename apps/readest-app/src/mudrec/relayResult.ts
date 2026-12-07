@@ -7,6 +7,9 @@ export const DIARY_UNREACHABLE_LABEL = 'Не записано: реле не о�
 
 export const MENTOR_QUEUED_TEXT = 'Мудрец сейчас недоступен. Вопрос сохранён и уйдёт сам, подожди';
 export const MENTOR_AUTH_LABEL = 'Нужно обновить ключ Мудреца';
+/** Реле сдалось после постоянного сбоя вебхука. Карточка не висит в ожидании. */
+export const MENTOR_ERROR_LABEL = 'Мудрец не смог ответить. Можно отправить вопрос ещё раз';
+export const DIARY_NOT_QUEUED_LABEL = 'В очереди этой записи нет';
 export const MENTOR_SLOW_TEXT =
   'Мудрец долго думает или недоступен, ответ придёт, как только появится';
 export const MENTOR_RELAY_DOWN_LABEL = 'Реле не запущено';
@@ -139,6 +142,7 @@ export const mentorFromBody = (body: unknown): ParsedMentor | null => {
     };
   }
   if (mentor === 'auth_error') return { state: 'auth_error', ...(message ? { message } : {}) };
+  if (mentor === 'error') return { state: 'error', ...(message ? { message } : {}) };
   if (mentor === 'answered') {
     return { state: 'answered', ...(answer ? { answer } : {}), ...(message ? { message } : {}) };
   }

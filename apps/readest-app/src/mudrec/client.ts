@@ -203,9 +203,14 @@ export const postDiarySave = async (
 const isStatus = (value: unknown): value is MudrecStatus =>
   typeof value === 'string' && (MUDREC_STATUSES as readonly string[]).includes(value);
 
-/** Старый контракт реле: русские подписи вместо pending/answered/diary/error. */
+/**
+ * Сырые русские подписи релея и старые формулировки.
+ * Неизвестная подпись остаётся error.
+ */
 const LEGACY_STATUS: Record<string, MudrecStatus> = {
+  'жду ответ': 'pending',
   'ждёт ответа': 'pending',
+  ответ: 'answered',
   'ответ получен': 'answered',
   'записано в дневник': 'diary',
   ошибка: 'error',
@@ -220,6 +225,17 @@ const normalizeStatus = (value: unknown): MudrecStatus | null => {
   if (typeof value !== 'string' || value.length === 0) return null;
   if (isStatus(value)) return value;
   return LEGACY_STATUS[value] ?? 'error';
+};
+
+/** Поле status в теле релея. Ответ есть только если подпись уже «ответ» и текст непустой. */
+export const readRelayAnswer = (
+  body: unknown,
+): { status: MudrecStatus; answer?: string } | null => {
+  if (!body || typeof body !== 'object') return null;
+  const status = normalizeStatus(pick(body, 'status'));
+  if (!status) return null;
+  const answer = text(pick(body, 'answer'));
+  return answer ? { status, answer } : { status };
 };
 
 const parseAnswer = (value: unknown): MudrecAnswer | null => {

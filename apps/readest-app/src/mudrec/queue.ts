@@ -2,6 +2,7 @@ import {
   fetchAnswers,
   fetchStatus,
   postCommand,
+  readRelayAnswer,
   type DiarySaveResult,
   type RelayFetch,
 } from './client';
@@ -11,6 +12,7 @@ import {
   COMMAND_RETRY_LIMIT,
   DIARY_RATE_LIMIT_LABEL,
   HISTORY_LIMIT,
+  MENTOR_SLOW_AFTER_MS,
   MENTOR_STATUS_POLL_MS,
   RELAY_DOWN_MESSAGE,
   RELAY_POST_TIMEOUT_MS,
@@ -18,8 +20,10 @@ import {
 import { buildRequest } from './payload';
 import { bumpSynthesisCounts } from './storage';
 import {
+  DIARY_NOT_QUEUED_LABEL,
   DIARY_UNREACHABLE_LABEL,
   MENTOR_AUTH_LABEL,
+  MENTOR_ERROR_LABEL,
   diaryToast,
   diaryWriteFromBody,
   mentorFromBody,
@@ -54,7 +58,8 @@ export const hasMudrecWork = (entries: MudrecEntry[]): boolean =>
   entries.some((entry) => {
     if (entry.diaryWrite?.state === 'writing') return false;
     if (terminalDiary(entry)) return false;
-    if (entry.mentor?.state === 'auth_error' || entry.mentor?.state === 'answered') return false;
+    if (entry.mentor?.state === 'auth_error' || entry.mentor?.state === 'error') return false;
+    if (entry.mentor?.state === 'answered' && entry.answer) return false;
     return entry.delivery === 'queued' || (entry.delivery === 'sent' && entry.status === 'pending');
   });
 
@@ -93,11 +98,35 @@ export const applyMentor = (entry: MudrecEntry, parsed: ParsedMentor, now: numbe
       },
     };
   }
+  if (parsed.state === 'error') {
+    return {
+      ...entry,
+      status: 'error',
+      delivery: 'sent',
+      error: parsed.message || MENTOR_ERROR_LABEL,
+      notice: undefined,
+      mentor: {
+        state: 'error',
+        ...(parsed.message ? { message: parsed.message } : {}),
+        relayDown: false,
+      },
+    };
+  }
   if (parsed.state === 'answered' && parsed.answer) {
     return {
       ...entry,
       status: 'answered',
       answer: parsed.answer,
+      delivery: 'sent',
+      error: undefined,
+      notice: undefined,
+      mentor: { state: 'answered', sentAt: entry.mentor?.sentAt ?? sentAt, relayDown: false },
+    };
+  }
+  if (parsed.state === 'answered') {
+    return {
+      ...entry,
+      status: entry.answer ? 'answered' : 'pending',
       delivery: 'sent',
       error: undefined,
       notice: undefined,
@@ -347,6 +376,49 @@ const postDue = (entry: MudrecEntry, now: number): boolean => {
   return true;
 };
 
+const answerText = (body: unknown, mentor: ParsedMentor | null): string | undefined => {
+  if (mentor?.answer) return mentor.answer;
+  const read = readRelayAnswer(body);
+  if (!read?.answer) return undefined;
+  if (read.status === 'answered' || read.status === 'diary') return read.answer;
+  return undefined;
+};
+
+/**
+ * POST иногда говорит mentor=answered, но текст лежит только в GET /status.
+ * Без текста карточку нельзя переводить в sent: иначе она навсегда «долго думает».
+ */
+const mentorFromCommand = async (
+  body: unknown,
+  relayUrl: string,
+  requestId: string,
+  fetchImpl?: RelayFetch,
+): Promise<ParsedMentor | null> => {
+  const mentor = mentorFromBody(body);
+  const inline = answerText(body, mentor);
+  if (inline)
+    return {
+      state: 'answered',
+      answer: inline,
+      ...(mentor?.message ? { message: mentor.message } : {}),
+    };
+  const relay = readRelayAnswer(body);
+  const answeredWithoutText = mentor?.state === 'answered' || relay?.status === 'answered';
+  if (!answeredWithoutText) return mentor;
+  try {
+    const statusBody = await fetchStatus(relayUrl, requestId, fetchImpl);
+    const follow = mentorFromBody(statusBody);
+    const answer = answerText(statusBody, follow);
+    if (answer) {
+      return { state: 'answered', answer, ...(follow?.message ? { message: follow.message } : {}) };
+    }
+    if (follow?.state === 'error' || follow?.state === 'auth_error') return follow;
+    return mentor ?? { state: 'answered' };
+  } catch {
+    return mentor ?? { state: 'answered' };
+  }
+};
+
 const dropRelayMarks = (entry: MudrecEntry): MudrecEntry => {
   const { mentor: _mentor, diaryWrite: _diary, ...rest } = entry;
   return { ...rest, status: 'pending', notice: undefined };
@@ -393,12 +465,23 @@ export const enqueueAndSend = async (
         message: diaryToast(write),
       };
     }
-    const mentor = mentorFromBody(body);
+    const mentor = await mentorFromCommand(
+      body,
+      options.relayUrl,
+      request.request_id,
+      options.fetchImpl,
+    );
     if (mentor) {
       const entry = applyMentor(base, mentor, nowMs);
+      const message =
+        mentor.state === 'auth_error'
+          ? MENTOR_AUTH_LABEL
+          : mentor.state === 'error'
+            ? entry.error
+            : undefined;
       return {
         entries: cap([markAccepted(entry), ...options.entries]),
-        message: mentor.state === 'auth_error' ? MENTOR_AUTH_LABEL : undefined,
+        message,
       };
     }
     return { entries: cap([markAccepted({ ...base, delivery: 'sent' }), ...options.entries]) };
@@ -468,7 +551,7 @@ export const retryQueued = async (
         );
         continue;
       }
-      const mentor = mentorFromBody(body);
+      const mentor = await mentorFromCommand(body, relayUrl, entry.request.request_id, fetchImpl);
       if (mentor) {
         next.push(markAccepted(applyMentor({ ...entry, notice: undefined }, mentor, now)));
         continue;
@@ -501,11 +584,23 @@ export const retryQueued = async (
   return next;
 };
 
+const checkedDue = (checked: number | undefined, now: number): boolean =>
+  typeof checked !== 'number' || now - checked >= MENTOR_STATUS_POLL_MS;
+
+/**
+ * GET /status: очередь офлайн — сразу, sent — только после 10 минут
+ * (страховка, если GET /answers не принёс текст).
+ */
 const statusDue = (entry: MudrecEntry, now: number): boolean => {
-  if (entry.mentor?.state !== 'queued_offline' || entry.delivery !== 'sent') return false;
-  const checked = entry.mentor.checkedAt;
-  if (typeof checked !== 'number') return true;
-  return now - checked >= MENTOR_STATUS_POLL_MS;
+  if (entry.delivery !== 'sent' || isDiary(entry) || terminalDiary(entry)) return false;
+  const mentor = entry.mentor;
+  if (!mentor) return false;
+  if (mentor.state === 'queued_offline') return checkedDue(mentor.checkedAt, now);
+  if (mentor.state === 'answered' && !entry.answer) return checkedDue(mentor.checkedAt, now);
+  if (mentor.state !== 'sent' || entry.status !== 'pending') return false;
+  const sentAt = Date.parse(mentor.sentAt ?? '');
+  if (!Number.isFinite(sentAt) || now - sentAt < MENTOR_SLOW_AFTER_MS) return false;
+  return checkedDue(mentor.checkedAt, now);
 };
 
 export const pullMentorStatus = async (
@@ -523,23 +618,39 @@ export const pullMentorStatus = async (
     try {
       const body = await fetchStatus(relayUrl, entry.request.request_id, fetchImpl);
       const mentor = mentorFromBody(body);
-      const updated = !mentor
-        ? {
-            ...entry,
-            mentor: {
-              ...entry.mentor,
-              state: 'queued_offline' as const,
-              relayDown: false,
-              checkedAt: now,
-            },
-          }
-        : applyMentor(entry, mentor, now);
+      const textAnswer = answerText(body, mentor);
+      let updated: MudrecEntry;
+      if (textAnswer) {
+        updated = applyMentor(entry, { state: 'answered', answer: textAnswer }, now);
+      } else if (mentor?.state === 'error' || mentor?.state === 'auth_error') {
+        updated = applyMentor(entry, mentor, now);
+      } else if (mentor) {
+        updated = applyMentor(entry, mentor, now);
+      } else {
+        updated = {
+          ...entry,
+          mentor: {
+            ...entry.mentor,
+            state: entry.mentor?.state ?? 'queued_offline',
+            relayDown: false,
+            checkedAt: now,
+          },
+        };
+      }
+      if (updated.status === 'pending' && updated.mentor && updated.mentor.checkedAt !== now) {
+        updated = { ...updated, mentor: { ...updated.mentor, checkedAt: now, relayDown: false } };
+      }
       next.push(withAnswerDiaryBody(updated, body));
     } catch {
+      const state =
+        entry.mentor?.state === 'sent' || entry.mentor?.state === 'answered'
+          ? entry.mentor.state
+          : 'queued_offline';
       next.push({
         ...entry,
         mentor: {
-          state: 'queued_offline',
+          state,
+          ...(entry.mentor?.sentAt ? { sentAt: entry.mentor.sentAt } : {}),
           ...(entry.mentor?.nextRetryAt ? { nextRetryAt: entry.mentor.nextRetryAt } : {}),
           ...(entry.mentor?.message ? { message: entry.mentor.message } : {}),
           relayDown: true,
@@ -611,6 +722,10 @@ export const pullDiaryStatus = async (
         continue;
       }
       const read = readAnswerDiary(body);
+      if (read.kind === 'none') {
+        next.push(clearFalseQueue(entry));
+        continue;
+      }
       if (read.kind !== 'set') {
         next.push(entry);
         continue;
@@ -622,6 +737,10 @@ export const pullDiaryStatus = async (
         next.push(queuedAfterRateLimit(entry));
         continue;
       }
+      if (error instanceof MudrecRelayError && error.status === 404) {
+        next.push(clearFalseQueue(entry));
+        continue;
+      }
       next.push(entry);
     }
   }
@@ -630,6 +749,16 @@ export const pullDiaryStatus = async (
 
 const queuedAfterRateLimit = (entry: MudrecEntry): MudrecEntry =>
   applyDiaryField(entry, 'queued', DIARY_RATE_LIMIT_LABEL);
+
+/** Реле не держит очередь: diary none или 404. rate_limited сюда не попадает. */
+const clearFalseQueue = (entry: MudrecEntry): MudrecEntry => {
+  let next = entry;
+  if (entry.diaryWrite?.state === 'queued') {
+    next = withDiary(next, { state: 'error', detail: DIARY_NOT_QUEUED_LABEL }, 'sent');
+  }
+  if (next.answerDiary?.state === 'queued') next = withoutAnswerDiary(next);
+  return next;
+};
 
 const applyDiaryField = (
   entry: MudrecEntry,
