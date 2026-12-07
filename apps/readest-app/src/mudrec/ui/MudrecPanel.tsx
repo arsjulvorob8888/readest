@@ -38,6 +38,7 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
   const [draft, setDraft] = useState<CardDraft | null>(null);
   const [full, setFull] = useState(false);
   const [fullView, setFullView] = useState<'cards' | 'synthesis'>('cards');
+  const [fullVariant, setFullVariant] = useState<'pair' | 'topic'>('pair');
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [undo, setUndo] = useState<MudrecEntry | null>(null);
   useMudrecSync();
@@ -67,6 +68,7 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
         setFull((open) => {
           if (open) return false;
           setFullView('cards');
+          setFullVariant('pair');
           setAnchorId(null);
           return true;
         });
@@ -145,6 +147,7 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
             aria-label='Развернуть'
             onClick={() => {
               setFullView('cards');
+              setFullVariant('pair');
               setAnchorId(null);
               setFull(true);
             }}
@@ -183,6 +186,13 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
         onUpdate={updateCard}
         onSynthesize={(requestId) => {
           setAnchorId(requestId);
+          setFullVariant('pair');
+          setFullView('synthesis');
+          setFull(true);
+        }}
+        onSynthesizeTopic={(requestId) => {
+          setAnchorId(requestId);
+          setFullVariant('topic');
           setFullView('synthesis');
           setFull(true);
         }}
@@ -203,6 +213,7 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
             entries={entries}
             initialView={fullView}
             initialAnchorId={anchorId}
+            initialVariant={fullVariant}
             onClose={() => setFull(false)}
           />,
           document.body,

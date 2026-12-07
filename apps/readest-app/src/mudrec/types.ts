@@ -91,12 +91,17 @@ export interface SynthesisSideWire {
   answer?: string;
 }
 
-/** Поле `synthesis` у команды «Синтез мыслей». `b` нет у «Продолжения». */
+/**
+ * Поле `synthesis` у команды «Синтез мыслей».
+ * У «Продолжения» нет `b`. У «С темой» `b` равен null и есть `topic`.
+ */
 export interface SynthesisWire {
   mode: SynthesisMode;
   a: SynthesisSideWire;
-  b?: SynthesisSideWire;
+  b?: SynthesisSideWire | null;
   own?: string;
+  /** Только вместе с `b: null`. Свободная тема, до 200 знаков. */
+  topic?: string;
 }
 
 export interface MudrecCommandRequest {
@@ -205,7 +210,10 @@ export interface MudrecSelectionInput {
     mode: SynthesisMode;
     cardA: MudrecEntry;
     cardB: MudrecEntry | null;
+    /** Только текст поля. Мысли карточек сюда не попадают. */
     own?: string;
+    /** Вариант «С темой». Тогда в реле уходит `b: null`. */
+    topic?: string;
   };
 }
 

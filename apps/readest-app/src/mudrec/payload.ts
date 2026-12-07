@@ -68,6 +68,7 @@ export const buildRequest = (
       cardA: input.synthesis.cardA,
       cardB: input.synthesis.cardB,
       own: input.synthesis.own,
+      topic: input.synthesis.topic,
     });
   }
   const quote = input.quote.trim();

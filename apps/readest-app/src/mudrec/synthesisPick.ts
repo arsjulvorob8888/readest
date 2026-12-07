@@ -45,6 +45,31 @@ export const SYNTHESIS_MODES: readonly {
 const byId = (left: SynthesisCandidate, right: SynthesisCandidate): number =>
   left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 
+/** Сравнение цитат: регистр, пробелы, знаки и многоточие не считаются. */
+export const normalizeQuote = (quote: string): string =>
+  quote
+    .toLowerCase()
+    .replace(/\u2026/g, '')
+    .replace(/\.{2,}/g, '')
+    .replace(/[^0-9a-zа-яё]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * Одинаковые цитаты и случай, когда одна целиком лежит в другой.
+ * Короткий обрывок короче 8 букв сам по себе не «съедает» длинную цитату,
+ * но точное совпадение после нормализации считается всегда.
+ */
+export const quotesAreSame = (leftQuote: string, rightQuote: string): boolean => {
+  const left = normalizeQuote(leftQuote);
+  const right = normalizeQuote(rightQuote);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const shorter = left.length <= right.length ? left : right;
+  const longer = left.length <= right.length ? right : left;
+  return shorter.length >= 8 && longer.includes(shorter);
+};
+
 const tokens = (text: string): Set<string> => {
   const out = new Set<string>();
   for (const part of text.toLowerCase().split(/[^0-9a-zа-яё]+/)) {
@@ -146,7 +171,9 @@ export const pickPartner = (
   nowMs: number = Date.now(),
 ): SynthesisCandidate | null => {
   if (mode === 'continue') return null;
-  const others = othersOf(anchor, pool, exclude);
+  const others = othersOf(anchor, pool, exclude).filter(
+    (card) => !quotesAreSame(anchor.quote, card.quote),
+  );
   if (others.length === 0) return null;
   if (mode === 'near') {
     const scored = others

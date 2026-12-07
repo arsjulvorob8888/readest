@@ -27,9 +27,18 @@ export const MudrecFullscreen: React.FC<{
   initialId?: string | null;
   initialView?: string;
   initialAnchorId?: string | null;
+  initialVariant?: 'pair' | 'topic';
   onClose: () => void;
   onSubmit?: (input: MudrecSelectionInput) => Promise<{ ok: boolean; message?: string }>;
-}> = ({ entries, initialId, initialView, initialAnchorId, onClose, onSubmit }) => {
+}> = ({
+  entries,
+  initialId,
+  initialView,
+  initialAnchorId,
+  initialVariant = 'pair',
+  onClose,
+  onSubmit,
+}) => {
   const saveToDiary = useMudrecStore((state) => state.saveToDiary);
   const updateCard = useMudrecStore((state) => state.updateCard);
   const deleteCard = useMudrecStore((state) => state.deleteCard);
@@ -37,6 +46,7 @@ export const MudrecFullscreen: React.FC<{
   const send = onSubmit ?? submit;
   const [view, setView] = useState(initialView === 'synthesis' ? 'synthesis' : 'cards');
   const [anchorId, setAnchorId] = useState<string | null>(initialAnchorId ?? null);
+  const [variant, setVariant] = useState<'pair' | 'topic'>(initialVariant);
   const [query, setQuery] = useState<CardQuery>(EMPTY_CARD_QUERY);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialId ?? entries[0]?.request.request_id ?? null,
@@ -131,9 +141,10 @@ export const MudrecFullscreen: React.FC<{
       </header>
       {view === 'synthesis' ? (
         <MudrecSynthesis
-          key={anchorId ?? 'daily'}
+          key={`${variant}:${anchorId ?? 'daily'}`}
           entries={entries}
           initialAnchorId={anchorId}
+          initialVariant={variant}
           onSubmit={send}
         />
       ) : (
@@ -227,6 +238,12 @@ export const MudrecFullscreen: React.FC<{
                     }}
                     onSynthesize={(requestId) => {
                       setAnchorId(requestId);
+                      setVariant('pair');
+                      setView('synthesis');
+                    }}
+                    onSynthesizeTopic={(requestId) => {
+                      setAnchorId(requestId);
+                      setVariant('topic');
                       setView('synthesis');
                     }}
                   />

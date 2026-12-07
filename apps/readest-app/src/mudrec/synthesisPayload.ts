@@ -23,13 +23,18 @@ const MAX_LIMITS: FieldLimits = {
   own: 8000,
 };
 
+const TOPIC_LIMIT = 200;
+
 export interface SynthesisPayloadInput {
   requestId: string;
   createdAt: string;
   mode: SynthesisMode;
   cardA: MudrecEntry;
   cardB: MudrecEntry | null;
+  /** Только поле «своя мысль». Мысль карточки B сюда не подставляется. */
   own?: string;
+  /** Вариант «С темой»: в теле будет `b: null` и эта строка. */
+  topic?: string;
 }
 
 const clip = (value: string | undefined, max: number): string | undefined => {
@@ -46,46 +51,45 @@ export const isoWithOffset = (value: string): string =>
 const finite = (value: number | null | undefined): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 
+const textField = (value: string | undefined, max: number): string => clip(value, max) ?? '';
+
+/** Сторона всегда несёт цитату, мысль, ответ, книгу и место. Пустая строка остаётся полем. */
 const sideFrom = (card: MudrecEntry, limits: FieldLimits): SynthesisSideWire => {
-  const side: SynthesisSideWire = { request_id: card.request.request_id };
-  const quote = clip(card.request.quote, limits.quote);
-  const thought = clip(card.request.thought, limits.thought);
-  const answer = clip(card.answer, limits.answer);
-  if (quote) side.quote = quote;
-  if (thought) side.thought = thought;
-  if (answer) side.answer = answer;
-  const title = clip(card.request.book.title, limits.book);
-  const author = clip(card.request.book.author, limits.book);
-  if (title || author) {
-    side.book = {
-      ...(title ? { title } : {}),
-      ...(author ? { author } : {}),
-    };
-  }
-  const cfi = clip(card.request.location.cfi, limits.cfi);
-  const chapter = clip(card.request.location.chapter, limits.chapter);
   const page = finite(card.request.location.page);
   const percent = finite(card.request.location.percent);
-  if (cfi || chapter || page !== undefined || percent !== undefined) {
-    side.location = {
-      ...(cfi ? { cfi } : {}),
-      ...(chapter ? { chapter } : {}),
+  return {
+    request_id: card.request.request_id,
+    quote: textField(card.request.quote, limits.quote),
+    thought: textField(card.request.thought, limits.thought),
+    answer: textField(card.answer, limits.answer),
+    book: {
+      title: textField(card.request.book.title, limits.book),
+      author: textField(card.request.book.author, limits.book),
+    },
+    location: {
+      cfi: textField(card.request.location.cfi, limits.cfi),
+      chapter: textField(card.request.location.chapter, limits.chapter),
       ...(page !== undefined ? { page } : {}),
       ...(percent !== undefined ? { percent } : {}),
-    };
-  }
-  return side;
+    },
+  };
 };
 
 const assemble = (input: SynthesisPayloadInput, limits: FieldLimits): MudrecCommandRequest => {
   const own = clip(input.own, limits.own);
+  const topic = clip(input.topic, TOPIC_LIMIT);
   const page = finite(input.cardA.request.location.page);
   const percent = finite(input.cardA.request.location.percent);
   const synthesis: MudrecCommandRequest['synthesis'] = {
     mode: input.mode,
     a: sideFrom(input.cardA, limits),
   };
-  if (input.mode !== 'continue' && input.cardB) synthesis.b = sideFrom(input.cardB, limits);
+  if (topic) {
+    synthesis.b = null;
+    synthesis.topic = topic;
+  } else if (input.mode !== 'continue' && input.cardB) {
+    synthesis.b = sideFrom(input.cardB, limits);
+  }
   if (own) synthesis.own = own;
   return {
     request_id: input.requestId,

@@ -75,6 +75,7 @@ export const MudrecEntryList: React.FC<{
   onUpdate?: (requestId: string, fields: CardEditFields) => void;
   onDelete?: (requestId: string) => void;
   onSynthesize?: (requestId: string) => void;
+  onSynthesizeTopic?: (requestId: string) => void;
 }> = ({
   entries,
   now = Date.now(),
@@ -83,6 +84,7 @@ export const MudrecEntryList: React.FC<{
   onUpdate,
   onDelete,
   onSynthesize,
+  onSynthesizeTopic,
 }) => {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -142,6 +144,14 @@ export const MudrecEntryList: React.FC<{
                   onClick={() => onSynthesize?.(id)}
                 >
                   Синтез
+                </button>
+                <button
+                  type='button'
+                  className='mudrec-readd'
+                  data-testid='mudrec-synthesize-topic'
+                  onClick={() => onSynthesizeTopic?.(id)}
+                >
+                  Синтез с темой…
                 </button>
                 <button
                   type='button'
@@ -260,6 +270,9 @@ export const MudrecEntryList: React.FC<{
                 <span>A · {shortQuote(entry.request.synthesis.a.quote ?? '', 48)}</span>
                 {entry.request.synthesis.b?.quote && (
                   <span>B · {shortQuote(entry.request.synthesis.b.quote, 48)}</span>
+                )}
+                {entry.request.synthesis.topic && (
+                  <span>Тема · {entry.request.synthesis.topic}</span>
                 )}
               </p>
             )}
