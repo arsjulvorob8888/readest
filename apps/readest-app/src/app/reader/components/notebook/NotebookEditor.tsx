@@ -1,9 +1,12 @@
 import React, { useRef } from 'react';
+import { MdMenuBook } from 'react-icons/md';
 import { PiCaretDown, PiNotePencil } from 'react-icons/pi';
 import { getDirFromUILanguage } from '@/utils/rtl';
 import TextEditor, { TextEditorRef } from '@/components/TextEditor';
 import { useTranslation } from '@/hooks/useTranslation';
+import { notebookMudrecEnabled } from '@/mudrec/notebookPayload';
 import { useNotebookDocumentStore } from '@/store/notebookDocumentStore';
+import { useNotebookStore } from '@/store/notebookStore';
 import { BookNote } from '@/types/book';
 import { flushNotebookDocument } from '../../hooks/useNotebookDocumentCoordinator';
 
@@ -12,6 +15,7 @@ interface NotebookEditorProps {
   handleOpenAnnotations: () => void;
   excerpts: BookNote[];
   onDeleteExcerpt: (excerpt: BookNote) => void;
+  onAskMudrec?: () => void;
 }
 
 const NotebookEditor: React.FC<NotebookEditorProps> = ({
@@ -19,6 +23,7 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({
   handleOpenAnnotations,
   excerpts,
   onDeleteExcerpt,
+  onAskMudrec,
 }) => {
   const _ = useTranslation();
   const bookHash = bookKey.split('-')[0]!;
@@ -28,6 +33,25 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({
   const chooseRecovery = useNotebookDocumentStore((state) => state.chooseRecovery);
   const editorRef = useRef<TextEditorRef>(null);
   const composingRef = useRef(false);
+  const attached = useNotebookStore((state) => state.notebookEditAnnotation);
+  const mudrecEnabled =
+    !!session &&
+    notebookMudrecEnabled({
+      content: session.content,
+      selectionStart: session.selectionStart,
+      selectionEnd: session.selectionEnd,
+      attached: attached
+        ? {
+            type: attached.type,
+            text: attached.text,
+            note: attached.note,
+            cfi: attached.cfi,
+            page: attached.page,
+          }
+        : null,
+      book: { title: '', author: '' },
+      reading: { cfi: '', chapter: '', page: null, percent: null },
+    });
 
   if (!session) return null;
 
@@ -144,6 +168,16 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({
         >
           <PiNotePencil size={16} />
           {_('All notes')}
+        </button>
+        <button
+          type='button'
+          aria-label='Мудрец'
+          disabled={!mudrecEnabled}
+          onClick={() => onAskMudrec?.()}
+          className='eink-bordered btn btn-ghost h-8 min-h-8 gap-1 px-2 text-xs font-normal max-sm:h-11 max-sm:min-h-11'
+        >
+          <MdMenuBook size={16} />
+          Мудрец
         </button>
         <span className='text-error flex-1'>
           {session.error === 'size-limit'

@@ -1,6 +1,7 @@
 import type { AnswerDiary, AnswerDiaryField, DiaryWrite, MentorState } from './types';
 
 export const DIARY_WRITING_LABEL = 'Записываю…';
+export const DIARY_SAVED_TOAST = 'Записано в дневник';
 export const DIARY_QUEUED_LABEL = 'В очереди: дневник открыт в Word';
 export const DIARY_ERROR_LABEL = 'Не записано';
 export const DIARY_UNREACHABLE_LABEL = 'Не записано: реле не отвечает';
@@ -83,6 +84,16 @@ export const diaryWriteFromBody = (body: unknown): DiaryWrite => {
   }
   const detail = text(pick(body, 'message'));
   return { state: 'error', ...(detail ? { detail } : {}) };
+};
+
+/** Короткое подтверждение кнопки «В дневник»: успех, очередь или текст ошибки. */
+export const diaryActionNotice = (write: DiaryWrite | undefined, message?: string): string => {
+  if (!write || write.state === 'written') return DIARY_SAVED_TOAST;
+  if (write.state === 'queued') return DIARY_QUEUED_LABEL;
+  if (write.state === 'writing') return DIARY_WRITING_LABEL;
+  if (message) return message;
+  if (write.state === 'unreachable') return DIARY_UNREACHABLE_LABEL;
+  return write.detail || DIARY_ERROR_LABEL;
 };
 
 /** Уведомление: при пути — «Дневник не найден», иначе текст реле. */

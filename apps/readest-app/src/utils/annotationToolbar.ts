@@ -30,7 +30,9 @@ export const ALL_ANNOTATION_TOOL_TYPES: AnnotationToolType[] = [
   'quotecard',
 ];
 
-// Default toolbar: the eight pre-existing tools in their original order.
+// Default toolbar: copy, note, dictionary, translate, proofread.
+// Highlight, search and read-aloud stay in the Available tray, so the colour
+// row and the other entry points still work when a reader puts them back.
 // 'share' starts hidden in the Available tray per the #4014 design, and
 // 'copylink' is opt-in the same way (#5452) — a niche action most readers
 // never need, reachable by adding it in Customize Toolbar. So is
@@ -39,6 +41,16 @@ export const ALL_ANNOTATION_TOOL_TYPES: AnnotationToolType[] = [
 // while Dictionary keeps the in-app dictionaries (#6728), and 'vocabulary', which
 // saves the word to the vocabulary list without opening the dictionary.
 export const DEFAULT_ANNOTATION_TOOLBAR_ITEMS: AnnotationToolType[] = [
+  'copy',
+  'annotate',
+  'dictionary',
+  'translate',
+  'proofread',
+];
+
+// What the popup showed before highlight, search and speak left the default.
+// A saved copy of that list is read as the new default; a customised list is kept.
+const LEGACY_DEFAULT_ANNOTATION_TOOLBAR: AnnotationToolbarItem[] = [
   'copy',
   'highlight',
   'annotate',
@@ -49,13 +61,17 @@ export const DEFAULT_ANNOTATION_TOOLBAR_ITEMS: AnnotationToolType[] = [
   'proofread',
 ];
 
+const isLegacyDefaultToolbar = (items: AnnotationToolbarItem[]): boolean =>
+  items.length === LEGACY_DEFAULT_ANNOTATION_TOOLBAR.length &&
+  items.every((item, index) => item === LEGACY_DEFAULT_ANNOTATION_TOOLBAR[index]);
+
 const isTool = (item: AnnotationToolbarItem): item is AnnotationToolType => item !== 'separator';
 
 // Drop unknown entries and repeated tools (separators may repeat); fall back to
 // the default when unset (a pre-existing per-book config may not carry the
 // field yet). An older app drops the separators as unknown entries.
 const sanitize = (items: AnnotationToolbarItem[] | undefined): AnnotationToolbarItem[] => {
-  const source = items ?? DEFAULT_ANNOTATION_TOOLBAR_ITEMS;
+  const source = !items || isLegacyDefaultToolbar(items) ? DEFAULT_ANNOTATION_TOOLBAR_ITEMS : items;
   const seen = new Set<AnnotationToolType>();
   const out: AnnotationToolbarItem[] = [];
   for (const item of source) {
@@ -88,6 +104,20 @@ export const getToolbarToolTypes = (
   canShare: boolean,
   canLookUpSystem = false,
 ): AnnotationToolType[] => getToolbarItems(items, canShare, canLookUpSystem).filter(isTool);
+
+export type SelectionPopupTail = 'diary' | 'mudrec';
+
+// Icon tools, then «В дневник», then «Мудрец». The two tails are not toolbar
+// settings: they stay on the popup whichever tools the reader picked.
+export const selectionPopupActions = (
+  items: AnnotationToolbarItem[] | undefined,
+  canShare: boolean,
+  canLookUpSystem = false,
+): Array<AnnotationToolType | SelectionPopupTail> => [
+  ...getToolbarToolTypes(items, canShare, canLookUpSystem),
+  'diary',
+  'mudrec',
+];
 
 // The tools drawn with a separator before them. A separator with no tool on
 // one side, at either end of the toolbar, draws nothing, and a run of them

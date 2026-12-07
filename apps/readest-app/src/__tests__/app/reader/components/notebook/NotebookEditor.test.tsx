@@ -8,11 +8,13 @@ import { BookNote } from '@/types/book';
 const flushNotebookDocument = vi.fn(async (_bookKey: string) => 'saved');
 const handleOpenAnnotations = vi.fn();
 const onDeleteExcerpt = vi.fn();
+const onAskMudrec = vi.fn();
 const defaultProps = {
   bookKey: 'book-view',
   handleOpenAnnotations,
   excerpts: [] as BookNote[],
   onDeleteExcerpt,
+  onAskMudrec,
 };
 vi.mock('@/app/reader/hooks/useNotebookDocumentCoordinator', () => ({
   flushNotebookDocument: (bookKey: string) => flushNotebookDocument(bookKey),
@@ -138,5 +140,22 @@ describe('NotebookEditor', () => {
     fireEvent.click(screen.getByText('To be, or not to be', { selector: 'summary span' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(onDeleteExcerpt).toHaveBeenCalledWith(excerpt);
+  });
+
+  it('keeps Мудрец off an empty note and opens it once there is text', () => {
+    render(<NotebookEditor {...defaultProps} />);
+    const button = screen.getByRole('button', { name: 'Мудрец' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(button);
+    expect(onAskMudrec).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Notebook' }), {
+      target: { value: 'запись в блокноте' },
+    });
+    const ready = screen.getByRole('button', { name: 'Мудрец' }) as HTMLButtonElement;
+    expect(ready.disabled).toBe(false);
+    fireEvent.click(ready);
+    expect(onAskMudrec).toHaveBeenCalledTimes(1);
   });
 });
