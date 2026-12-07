@@ -11,6 +11,8 @@ import {
   ANSWER_LATE_MESSAGE,
   ANSWER_WAIT_LIMIT_MS,
   DEFAULT_RELAY_URL,
+  MENTOR_SLOW_AFTER_MS,
+  MENTOR_STATUS_POLL_MS,
   RELAY_DOWN_MESSAGE,
   RELAY_UNREACHABLE_MESSAGE,
   STATUS_LABEL,
@@ -23,8 +25,23 @@ import {
   enqueueAndSend,
   hasMudrecWork,
   pullAnswers,
+  pullMentorStatus,
   retryQueued,
 } from '@/mudrec/queue';
+import {
+  DIARY_ERROR_LABEL,
+  DIARY_QUEUED_LABEL,
+  DIARY_UNREACHABLE_LABEL,
+  DIARY_WRITING_LABEL,
+  MENTOR_AUTH_LABEL,
+  MENTOR_QUEUED_TEXT,
+  MENTOR_RELAY_DOWN_LABEL,
+  MENTOR_SLOW_TEXT,
+  diaryNotFoundToast,
+  diaryWriteFromBody,
+  formatRetryClock,
+  mentorFromBody,
+} from '@/mudrec/relayResult';
 import { normalizeRelayUrl, relayEndpoint } from '@/mudrec/relayUrl';
 import { useMudrecStore } from '@/mudrec/store';
 import type { MudrecEntry, MudrecSelectionInput } from '@/mudrec/types';
@@ -32,6 +49,7 @@ import MudrecComposer from '@/mudrec/ui/MudrecComposer';
 import { MudrecEntryList } from '@/mudrec/ui/MudrecEntryList';
 import MudrecPanel from '@/mudrec/ui/MudrecPanel';
 import { writeTextToClipboard } from '@/utils/clipboard';
+import { eventDispatcher } from '@/utils/event';
 import { createMockRelay } from './mockRelay';
 
 vi.mock('@/utils/clipboard', () => ({
@@ -166,12 +184,21 @@ describe('очередь при недоступном реле', () => {
     expect(first.message).toBe(RELAY_DOWN_MESSAGE);
     expect(first.entries[0]?.delivery).toBe('queued');
     expect(first.entries[0]?.status).toBe('pending');
+    expect(first.entries[0]?.diaryWrite?.state).toBe('unreachable');
     expect(relay.requests).toHaveLength(0);
 
     relay.down = false;
-    const retried = await retryQueued(first.entries, 'http://127.0.0.1:8765', relay.fetch);
+    const retried = await retryQueued(
+      first.entries,
+      'http://127.0.0.1:8765',
+      relay.fetch,
+      undefined,
+      fixedNow().getTime() + 5000,
+    );
     expect(retried[0]?.delivery).toBe('sent');
     expect(retried[0]?.notice).toBeUndefined();
+    expect(retried[0]?.diaryWrite?.state).toBe('written');
+    expect(retried[0]?.status).toBe('diary');
     expect(relay.requests[0]?.command).toBe('В дневник');
   });
 });
@@ -980,6 +1007,462 @@ describe('текст карточки выделяется и открывает
       source: 'mentor-answer',
       origin: { command: 'Спор с автором', quote: 'исходная цитата' },
       tags: [MUDREC_ANSWER_TAG, 'мера', 'софист'],
+    });
+  });
+});
+
+const commandReply =
+  (body: unknown, status = 200): RelayFetch =>
+  async (_url, init) => {
+    if (init?.method === 'POST') {
+      return { ok: status >= 200 && status < 300, status, json: async () => body };
+    }
+    return { ok: true, status: 200, json: async () => ({ answers: [] }) };
+  };
+
+const sendOptions = (fetchImpl: RelayFetch, onPending?: (entries: MudrecEntry[]) => void) => ({
+  relayUrl: RELAY,
+  entries: [] as MudrecEntry[],
+  fetchImpl,
+  now: fixedNow,
+  requestId: fixedId,
+  onPending,
+});
+
+describe('честный статус «В дневник»', () => {
+  it('сопоставляет поле diary с карточкой и не считает пустое поле ошибкой', () => {
+    expect(diaryWriteFromBody(null)).toEqual({ state: 'written' });
+    expect(diaryWriteFromBody({ request_id: '1', status: 'pending' })).toEqual({
+      state: 'written',
+    });
+    expect(diaryWriteFromBody({ diary: 'written' })).toEqual({ state: 'written' });
+    expect(diaryWriteFromBody({ diary: 'queued' })).toEqual({ state: 'queued' });
+    expect(
+      diaryWriteFromBody({
+        diary: 'error',
+        diary_error: 'not_found',
+        diary_path: 'D:\\notes\\day.docx',
+        message: 'Не найден дневник: D:\\notes\\day.docx',
+      }),
+    ).toEqual({
+      state: 'error',
+      detail: 'Не найден дневник: D:\\notes\\day.docx',
+      path: 'D:\\notes\\day.docx',
+    });
+    expect(diaryNotFoundToast('D:\\notes\\day.docx')).toBe(
+      'Дневник не найден: D:\\notes\\day.docx',
+    );
+  });
+
+  it('пока реле не ответило, карточка «Записываю…», а не «Записано в дневник»', async () => {
+    let seen: string | undefined;
+    const result = await enqueueAndSend(
+      selection('diary'),
+      sendOptions(
+        async () => {
+          expect(seen).toBe('writing');
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ diary: 'written' }),
+          };
+        },
+        (entries) => {
+          seen = entries[0]?.diaryWrite?.state;
+        },
+      ),
+    );
+    expect(seen).toBe('writing');
+    expect(result.entries[0]?.status).toBe('diary');
+    expect(result.entries[0]?.diaryWrite).toEqual({ state: 'written' });
+    expect(result.message).toBeUndefined();
+  });
+
+  it('старое реле без поля diary считается записью', async () => {
+    const result = await enqueueAndSend(
+      selection('diary'),
+      sendOptions(commandReply({ request_id: fixedId(), status: 'pending' })),
+    );
+    expect(result.entries[0]?.diaryWrite).toEqual({ state: 'written' });
+    expect(result.entries[0]?.status).toBe('diary');
+  });
+
+  it('queued, error и недоступное реле не рисуют «Записано в дневник»', async () => {
+    const queued = await enqueueAndSend(
+      selection('diary'),
+      sendOptions(commandReply({ diary: 'queued' })),
+    );
+    expect(queued.entries[0]?.diaryWrite).toEqual({ state: 'queued' });
+    expect(queued.entries[0]?.status).not.toBe('diary');
+    expect(queued.message).toBeUndefined();
+
+    const missing = await enqueueAndSend(
+      selection('diary'),
+      sendOptions(
+        commandReply({
+          diary: 'error',
+          diary_error: 'not_found',
+          diary_path: 'D:\\notes\\day.docx',
+          message: 'Не найден дневник: D:\\notes\\day.docx',
+        }),
+      ),
+    );
+    expect(missing.entries[0]?.diaryWrite).toEqual({
+      state: 'error',
+      detail: 'Не найден дневник: D:\\notes\\day.docx',
+      path: 'D:\\notes\\day.docx',
+    });
+    expect(missing.message).toBe('Дневник не найден: D:\\notes\\day.docx');
+
+    const down = await enqueueAndSend(
+      selection('diary'),
+      sendOptions(() => Promise.reject(new TypeError('Failed to fetch'))),
+    );
+    expect(down.entries[0]?.diaryWrite).toEqual({ state: 'unreachable' });
+    expect(down.entries[0]?.status).not.toBe('diary');
+
+    const http = await enqueueAndSend(
+      selection('diary'),
+      sendOptions(commandReply({ error: 'no' }, 404)),
+    );
+    expect(http.entries[0]?.diaryWrite).toEqual({ state: 'unreachable' });
+    expect(http.message).toBe(DIARY_UNREACHABLE_LABEL);
+
+    const timed = await enqueueAndSend(selection('diary'), {
+      ...sendOptions(() => new Promise<never>(() => {})),
+      timeoutMs: 40,
+    });
+    expect(timed.entries[0]?.diaryWrite?.state).toBe('unreachable');
+  });
+
+  it('поздний ответ со статусом diary не затирает ошибку записи', () => {
+    const request = buildRequest(selection('diary'), { now: fixedNow, requestId: fixedId });
+    const entry: MudrecEntry = {
+      request,
+      status: 'error',
+      delivery: 'sent',
+      diaryWrite: { state: 'error', detail: 'Не найден дневник: D:\\notes\\day.docx' },
+    };
+    const next = applyAnswers(
+      [entry],
+      [{ request_id: request.request_id, status: 'diary', answer: 'Легло.' }],
+    );
+    expect(next[0]?.diaryWrite?.state).toBe('error');
+    expect(next[0]?.status).toBe('error');
+    expect(next[0]?.answer).toBeUndefined();
+  });
+
+  it('рисует бейджи записи, очередь и «Записываю…»', () => {
+    const request = buildRequest(selection('diary'), { now: fixedNow, requestId: fixedId });
+    const card = (patch: Partial<MudrecEntry>): MudrecEntry => ({
+      request,
+      status: 'pending',
+      delivery: 'sent',
+      ...patch,
+    });
+    const { rerender } = render(
+      <MudrecEntryList
+        entries={[card({ delivery: 'queued', diaryWrite: { state: 'writing' } })]}
+      />,
+    );
+    expect(screen.getByText(DIARY_WRITING_LABEL)).toBeTruthy();
+    expect(screen.queryByText(STATUS_LABEL.diary)).toBeNull();
+
+    rerender(
+      <MudrecEntryList entries={[card({ status: 'diary', diaryWrite: { state: 'written' } })]} />,
+    );
+    expect(screen.getByText(STATUS_LABEL.diary)).toBeTruthy();
+
+    rerender(<MudrecEntryList entries={[card({ diaryWrite: { state: 'queued' } })]} />);
+    expect(screen.getByText(DIARY_QUEUED_LABEL)).toBeTruthy();
+    expect(screen.queryByText(STATUS_LABEL.diary)).toBeNull();
+
+    rerender(
+      <MudrecEntryList
+        entries={[
+          card({
+            status: 'error',
+            diaryWrite: {
+              state: 'error',
+              detail: 'Не найден дневник: D:\\notes\\day.docx',
+              path: 'D:\\notes\\day.docx',
+            },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText(DIARY_ERROR_LABEL)).toBeTruthy();
+    expect(screen.getByText('Не найден дневник: D:\\notes\\day.docx')).toBeTruthy();
+    expect(screen.queryByText(STATUS_LABEL.error)).toBeNull();
+
+    rerender(<MudrecEntryList entries={[card({ diaryWrite: { state: 'unreachable' } })]} />);
+    expect(screen.getByText(DIARY_UNREACHABLE_LABEL)).toBeTruthy();
+  });
+
+  it('показывает уведомление «Дневник не найден» с путём', async () => {
+    const toasts: Array<{ message?: string }> = [];
+    const onToast = (event: CustomEvent<{ message?: string }>) => {
+      toasts.push(event.detail);
+    };
+    eventDispatcher.on('toast', onToast);
+    useMudrecStore.setState({
+      entries: [],
+      relayUrl: RELAY,
+      hydrated: true,
+      relayUnreachable: false,
+    });
+    vi.stubGlobal(
+      'fetch',
+      commandReply({
+        diary: 'error',
+        diary_error: 'not_found',
+        diary_path: 'D:\\notes\\day.docx',
+        message: 'Не найден дневник: D:\\notes\\day.docx',
+      }),
+    );
+    render(
+      <MudrecComposer
+        quote='Цитата'
+        book={{ title: 'Книга', author: 'Автор' }}
+        location={{ cfi: '', chapter: '', page: null, percent: null }}
+        source='menu'
+        onClose={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'В дневник' }));
+    await waitFor(() =>
+      expect(toasts.map((item) => item.message)).toContain(
+        'Дневник не найден: D:\\notes\\day.docx',
+      ),
+    );
+    expect(useMudrecStore.getState().entries[0]?.diaryWrite).toMatchObject({
+      state: 'error',
+      path: 'D:\\notes\\day.docx',
+    });
+    eventDispatcher.off('toast', onToast);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('статус Мудреца', () => {
+  it('мёртвое реле для команды Мудрецу показывает «Реле не запущено»', async () => {
+    const result = await enqueueAndSend(
+      selection(),
+      sendOptions(() => Promise.reject(new TypeError('Failed to fetch'))),
+    );
+    expect(result.message).toBe(RELAY_DOWN_MESSAGE);
+    expect(result.entries[0]?.delivery).toBe('queued');
+    expect(result.entries[0]?.mentor?.state).toBe('relay_down');
+    render(<MudrecEntryList entries={result.entries} />);
+    expect(screen.getByText(MENTOR_RELAY_DOWN_LABEL)).toBeTruthy();
+    expect(screen.queryByText(STATUS_LABEL.pending)).toBeNull();
+  });
+
+  it('без поля mentor остаётся прежним ожиданием', () => {
+    expect(mentorFromBody({ status: 'pending' })).toBeNull();
+    expect(mentorFromBody({ mentor: 'later' })).toBeNull();
+  });
+
+  it('сопоставляет sent, queued_offline и auth_error', async () => {
+    const sent = await enqueueAndSend(selection(), sendOptions(commandReply({ mentor: 'sent' })));
+    expect(sent.entries[0]?.mentor?.state).toBe('sent');
+    expect(sent.entries[0]?.status).toBe('pending');
+    expect(sent.entries[0]?.mentor?.sentAt).toBe('2026-12-04T20:00:00.000Z');
+    expect(sent.message).toBeUndefined();
+
+    const offline = await enqueueAndSend(
+      selection(),
+      sendOptions(
+        commandReply({
+          mentor: 'queued_offline',
+          next_retry_at: '2026-12-05T21:30:00.000Z',
+          message: 'модель спит',
+        }),
+      ),
+    );
+    expect(offline.entries[0]?.mentor).toMatchObject({
+      state: 'queued_offline',
+      nextRetryAt: '2026-12-05T21:30:00.000Z',
+      message: 'модель спит',
+    });
+    expect(offline.message).toBeUndefined();
+
+    const auth = await enqueueAndSend(
+      selection(),
+      sendOptions(commandReply({ mentor: 'auth_error', message: 'ключ протух' })),
+    );
+    expect(auth.entries[0]?.status).toBe('error');
+    expect(auth.entries[0]?.error).toBe(MENTOR_AUTH_LABEL);
+    expect(auth.message).toBe(MENTOR_AUTH_LABEL);
+  });
+
+  it('опрашивает /status раз в 30 секунд и обновляет queued_offline', async () => {
+    const request = buildRequest(selection(), { now: fixedNow, requestId: fixedId });
+    const checkedAt = Date.parse('2026-12-05T21:00:00.000Z');
+    const entry: MudrecEntry = {
+      request,
+      status: 'pending',
+      delivery: 'sent',
+      mentor: {
+        state: 'queued_offline',
+        nextRetryAt: '2026-12-05T21:30:00.000Z',
+        checkedAt,
+      },
+    };
+    const calls: string[] = [];
+    const fetchImpl: RelayFetch = async (url) => {
+      calls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ mentor: 'sent' }),
+      };
+    };
+    expect(MENTOR_STATUS_POLL_MS).toBe(30 * 1000);
+    const early = await pullMentorStatus(
+      [entry],
+      RELAY,
+      fetchImpl,
+      checkedAt + MENTOR_STATUS_POLL_MS - 1,
+    );
+    expect(calls).toHaveLength(0);
+    expect(early[0]?.mentor?.state).toBe('queued_offline');
+
+    const due = await pullMentorStatus(
+      [entry],
+      RELAY,
+      fetchImpl,
+      checkedAt + MENTOR_STATUS_POLL_MS,
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('/status?');
+    expect(calls[0]).toContain(`id=${request.request_id}`);
+    expect(due[0]?.mentor?.state).toBe('sent');
+    expect(due[0]?.status).toBe('pending');
+
+    const answered = await pullMentorStatus(
+      [entry],
+      RELAY,
+      async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ mentor: 'answered', answer: 'Короткий ответ.' }),
+      }),
+      checkedAt + MENTOR_STATUS_POLL_MS,
+    );
+    expect(answered[0]).toMatchObject({ status: 'answered', answer: 'Короткий ответ.' });
+  });
+
+  it('если /status не отвечает, карточка говорит, что реле не запущено', async () => {
+    const request = buildRequest(selection(), { now: fixedNow, requestId: fixedId });
+    const entry: MudrecEntry = {
+      request,
+      status: 'pending',
+      delivery: 'sent',
+      mentor: { state: 'queued_offline', checkedAt: 0 },
+    };
+    const failed = await pullMentorStatus(
+      [entry],
+      RELAY,
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      60_000,
+    );
+    expect(failed[0]?.mentor?.state).toBe('queued_offline');
+    expect(failed[0]?.mentor?.relayDown).toBe(true);
+    render(<MudrecEntryList entries={failed} now={60_000} />);
+    expect(screen.getByText(MENTOR_RELAY_DOWN_LABEL)).toBeTruthy();
+    expect(screen.queryByText(MENTOR_QUEUED_TEXT, { exact: false })).toBeNull();
+  });
+
+  it('показывает очередь, ключ, долгое ожидание и обрыв уже после sent', () => {
+    const request = buildRequest(selection(), { now: fixedNow, requestId: fixedId });
+    const sentAt = '2026-12-05T20:00:00.000Z';
+    const base = (patch: Partial<MudrecEntry>): MudrecEntry => ({
+      request,
+      status: 'pending',
+      delivery: 'sent',
+      ...patch,
+    });
+    expect(formatRetryClock('2026-12-05T21:30:00.000Z')).toBe('5 декабря, 21:30 UTC');
+    const { rerender } = render(
+      <MudrecEntryList
+        entries={[
+          base({
+            mentor: {
+              state: 'queued_offline',
+              nextRetryAt: '2026-12-05T21:30:00.000Z',
+            },
+          }),
+        ]}
+      />,
+    );
+    expect(screen.getByText(MENTOR_QUEUED_TEXT, { exact: false })).toBeTruthy();
+    expect(screen.getByText('5 декабря, 21:30 UTC', { exact: false })).toBeTruthy();
+
+    rerender(
+      <MudrecEntryList
+        entries={[
+          base({
+            status: 'error',
+            error: MENTOR_AUTH_LABEL,
+            mentor: { state: 'auth_error' },
+          }),
+        ]}
+      />,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe(MENTOR_AUTH_LABEL);
+    expect(alert.className).toContain('mudrec-error');
+    expect(screen.queryByText(STATUS_LABEL.error)).toBeNull();
+
+    const sent = base({ mentor: { state: 'sent', sentAt } });
+    rerender(
+      <MudrecEntryList entries={[sent]} now={Date.parse(sentAt) + MENTOR_SLOW_AFTER_MS - 1} />,
+    );
+    expect(screen.getByText(STATUS_LABEL.pending)).toBeTruthy();
+    rerender(<MudrecEntryList entries={[sent]} now={Date.parse(sentAt) + MENTOR_SLOW_AFTER_MS} />);
+    expect(screen.getByText(MENTOR_SLOW_TEXT)).toBeTruthy();
+    expect(screen.queryByText(ANSWER_LATE_MESSAGE)).toBeNull();
+
+    rerender(<MudrecEntryList entries={[sent]} now={Date.parse(sentAt)} relayUnreachable />);
+    expect(screen.getByText(MENTOR_RELAY_DOWN_LABEL)).toBeTruthy();
+    expect(screen.queryByText(RELAY_UNREACHABLE_MESSAGE)).toBeNull();
+  });
+
+  it('сохраняет diary и mentor в истории и забывает незавершённую запись', () => {
+    localStorage.clear();
+    const request = buildRequest(selection('diary'), { now: fixedNow, requestId: fixedId });
+    saveEntries([
+      {
+        request,
+        status: 'error',
+        delivery: 'sent',
+        diaryWrite: { state: 'error', detail: 'нет файла', path: 'D:\\notes\\day.docx' },
+      },
+    ]);
+    expect(loadEntries()[0]?.diaryWrite).toEqual({
+      state: 'error',
+      detail: 'нет файла',
+      path: 'D:\\notes\\day.docx',
+    });
+    saveEntries([
+      {
+        request,
+        status: 'pending',
+        delivery: 'queued',
+        diaryWrite: { state: 'writing' },
+        mentor: {
+          state: 'queued_offline',
+          nextRetryAt: '2026-12-05T21:30:00.000Z',
+          sentAt: request.created_at,
+        },
+      },
+    ]);
+    const loaded = loadEntries()[0];
+    expect(loaded?.diaryWrite).toBeUndefined();
+    expect(loaded?.mentor).toMatchObject({
+      state: 'queued_offline',
+      nextRetryAt: '2026-12-05T21:30:00.000Z',
     });
   });
 });

@@ -1,7 +1,8 @@
 import { RELAY_DOWN_MESSAGE } from './messages';
 import { imageForWire } from './payload';
+import { DIARY_SAVE_UPDATE_RELAY, MENTOR_RELAY_DOWN_LABEL, diaryFieldFrom } from './relayResult';
 import { isRetryableStatus, MudrecRelayError, relayEndpoint } from './relayUrl';
-import type { MudrecAnswer, MudrecCommandRequest, MudrecStatus } from './types';
+import type { AnswerDiary, MudrecAnswer, MudrecCommandRequest, MudrecStatus } from './types';
 import { MUDREC_STATUSES } from './types';
 
 export interface RelayResponse {
@@ -46,11 +47,19 @@ const readErrorMessage = async (response: RelayResponse, fallback: string): Prom
   return fallback;
 };
 
+const readJson = async (response: RelayResponse): Promise<unknown> => {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+};
+
 export const postCommand = async (
   baseUrl: string,
   request: MudrecCommandRequest,
   fetchImpl: RelayFetch = fetch as unknown as RelayFetch,
-): Promise<void> => {
+): Promise<unknown> => {
   const headers = { ...JSON_HEADERS };
   assertNoSecretHeaders(headers);
   let response: RelayResponse;
@@ -75,6 +84,96 @@ export const postCommand = async (
     );
     throw new MudrecRelayError(message, response.status, isRetryableStatus(response.status));
   }
+  return readJson(response);
+};
+
+export const fetchStatus = async (
+  baseUrl: string,
+  requestId: string,
+  fetchImpl: RelayFetch = fetch as unknown as RelayFetch,
+): Promise<unknown> => {
+  const headers = { accept: 'application/json' };
+  assertNoSecretHeaders(headers);
+  let response: RelayResponse;
+  try {
+    response = await fetchImpl(relayEndpoint(baseUrl, '/status', { id: requestId }), {
+      method: 'GET',
+      headers,
+    });
+  } catch {
+    throw new MudrecRelayError(RELAY_DOWN_MESSAGE, 0, true);
+  }
+  if (!response.ok) {
+    throw new MudrecRelayError(
+      RELAY_DOWN_MESSAGE,
+      response.status,
+      isRetryableStatus(response.status),
+    );
+  }
+  return readJson(response);
+};
+
+export interface DiarySaveResult {
+  state: AnswerDiary['state'];
+  message?: string;
+}
+
+export interface DiarySaveOverride {
+  quote?: string;
+  thought?: string;
+  answer?: string;
+}
+
+export interface DiarySaveOptions {
+  /** Новая запись, даже если эта карточка уже лежит в дневнике. */
+  force?: boolean;
+  /** Текущие поля карточки вместо тех, что реле запомнило. */
+  override?: DiarySaveOverride;
+}
+
+/** POST /diary/save. Без force повтор идемпотентен. 404 — старое реле. */
+export const postDiarySave = async (
+  baseUrl: string,
+  requestId: string,
+  fetchImpl: RelayFetch = fetch as unknown as RelayFetch,
+  options?: DiarySaveOptions,
+): Promise<DiarySaveResult> => {
+  const headers = { ...JSON_HEADERS };
+  assertNoSecretHeaders(headers);
+  const payload: {
+    request_id: string;
+    force?: true;
+    override?: DiarySaveOverride;
+  } = { request_id: requestId };
+  if (options?.force) payload.force = true;
+  if (options?.override && Object.keys(options.override).length > 0) {
+    payload.override = options.override;
+  }
+  let response: RelayResponse;
+  try {
+    response = await fetchImpl(relayEndpoint(baseUrl, '/diary/save'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    return { state: 'error', message: MENTOR_RELAY_DOWN_LABEL };
+  }
+  if (response.status === 404) return { state: 'error', message: DIARY_SAVE_UPDATE_RELAY };
+  if (!response.ok) return { state: 'error', message: MENTOR_RELAY_DOWN_LABEL };
+  const body = await readJson(response);
+  const diary =
+    body && typeof body === 'object'
+      ? diaryFieldFrom((body as { diary?: unknown }).diary)
+      : undefined;
+  const message =
+    body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string'
+      ? (body as { message: string }).message
+      : undefined;
+  if (diary === 'written') return { state: 'written' };
+  if (diary === 'queued') return { state: 'queued' };
+  if (diary === 'error') return { state: 'error', ...(message ? { message } : {}) };
+  return { state: 'error', ...(message ? { message } : { message: DIARY_SAVE_UPDATE_RELAY }) };
 };
 
 const isStatus = (value: unknown): value is MudrecStatus =>
@@ -106,13 +205,21 @@ const parseAnswer = (value: unknown): MudrecAnswer | null => {
   if (typeof requestId !== 'string' || requestId.length === 0 || !status) return null;
   const answer = text(pick(value, 'answer'));
   const error = text(pick(value, 'error'));
+  const diary = diaryFieldFrom(pick(value, 'diary'));
+  const diaryMessage = diary === 'error' ? text(pick(value, 'message')) : undefined;
+  const diaryFields = {
+    ...(diary ? { diary } : {}),
+    ...(diaryMessage ? { diaryMessage } : {}),
+  };
   if (status === 'error') {
     const message = error ?? answer;
     return message
-      ? { request_id: requestId, status, error: message }
-      : { request_id: requestId, status };
+      ? { request_id: requestId, status, error: message, ...diaryFields }
+      : { request_id: requestId, status, ...diaryFields };
   }
-  return answer ? { request_id: requestId, status, answer } : { request_id: requestId, status };
+  return answer
+    ? { request_id: requestId, status, answer, ...diaryFields }
+    : { request_id: requestId, status, ...diaryFields };
 };
 
 const answerList = (body: unknown): unknown[] => {

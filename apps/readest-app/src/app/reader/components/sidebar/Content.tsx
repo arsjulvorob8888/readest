@@ -124,7 +124,7 @@ const SidebarContent: React.FC<{
               {targetTab === 'bookmarks' && (
                 <BooknoteView type='bookmark' toc={bookDoc.toc ?? []} bookKey={sideBarBookKey} />
               )}
-              {targetTab === 'mudrec' && <MudrecPanel />}
+              {targetTab === 'mudrec' && <MudrecPanel bookKey={sideBarBookKey} />}
             </div>
           </OverlayScrollbarsComponent>
         )}

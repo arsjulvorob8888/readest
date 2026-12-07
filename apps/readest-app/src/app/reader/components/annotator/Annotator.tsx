@@ -117,6 +117,7 @@ import { buildMudrecContext } from '@/mudrec/context';
 import { capturePageImage } from '@/mudrec/image';
 import { locationFromReader } from '@/mudrec/payload';
 import { copyBelongsToMudrecCard } from '@/mudrec/selection';
+import { heldForBook } from '@/mudrec/quoteHold';
 import MudrecComposer from '@/mudrec/ui/MudrecComposer';
 import MudrecMenuIcon from '@/mudrec/ui/MudrecMenuIcon';
 import MudrecSync from '@/mudrec/ui/MudrecSync';
@@ -3199,7 +3200,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
 
   return (
     <div ref={containerRef} role='toolbar' tabIndex={-1}>
-      <MudrecSync />
+      <MudrecSync bookKey={bookKey} />
       {showMudrec && (selection?.text || figureAsk) && (
         <MudrecComposer
           quote={figureAsk ? figureAsk.alt : (selection?.text ?? '')}
@@ -3208,7 +3209,23 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
             title: bookData.book?.title ?? '',
             author: bookData.book?.author ?? '',
           }}
-          location={mudrecLocation}
+          bookKey={bookKey}
+          priorPieces={
+            figureAsk
+              ? undefined
+              : heldForBook(bookKey, {
+                  title: bookData.book?.title ?? '',
+                  author: bookData.book?.author ?? '',
+                })?.pieces
+          }
+          location={
+            figureAsk
+              ? mudrecLocation
+              : (heldForBook(bookKey, {
+                  title: bookData.book?.title ?? '',
+                  author: bookData.book?.author ?? '',
+                })?.location ?? mudrecLocation)
+          }
           source={mudrecSource}
           figure={figureAsk}
           gather={() =>

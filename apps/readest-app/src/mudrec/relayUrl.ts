@@ -35,7 +35,7 @@ export const normalizeRelayUrl = (input: string): string => {
 
 export const relayEndpoint = (
   base: string,
-  path: '/command' | '/answers',
+  path: '/command' | '/answers' | '/status' | '/diary/save',
   query?: Record<string, string>,
 ): string => {
   const url = new URL(normalizeRelayUrl(base));

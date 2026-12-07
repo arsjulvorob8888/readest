@@ -96,11 +96,47 @@ export interface MudrecCommandRequest {
 
 export type MudrecStatus = 'pending' | 'answered' | 'diary' | 'error';
 
+export type DiaryWriteState = 'writing' | 'written' | 'queued' | 'error' | 'unreachable';
+
+/** Честный итог команды «В дневник» по телу POST /command. */
+export interface DiaryWrite {
+  state: DiaryWriteState;
+  /** Текст реле (`message`), под бейджем. */
+  detail?: string;
+  path?: string;
+}
+
+export type MentorState = 'sent' | 'queued_offline' | 'auth_error' | 'answered' | 'relay_down';
+
+/** Поле `mentor` у команд, кроме «В дневник». Нет объекта — старое реле. */
+export interface MentorTrack {
+  state: MentorState;
+  nextRetryAt?: string;
+  message?: string;
+  /** Когда реле впервые сказало sent. От него считаются 10 минут. */
+  sentAt?: string;
+  /** Последний GET /status, мс. */
+  checkedAt?: number;
+  /** Опрос /status не дошёл до реле. */
+  relayDown?: boolean;
+}
+
+/** Поле `diary` у ответа и у GET /status. `none` — кнопку ещё не нажимали. */
+export type AnswerDiaryField = 'none' | 'written' | 'queued' | 'error';
+
+/** Запись ответа в дневник по кнопке. Нет объекта — кнопки ещё не было или реле сказало none. */
+export interface AnswerDiary {
+  state: Exclude<AnswerDiaryField, 'none'>;
+  message?: string;
+}
+
 export interface MudrecAnswer {
   request_id: string;
   status: MudrecStatus;
   answer?: string;
   error?: string;
+  diary?: AnswerDiaryField;
+  diaryMessage?: string;
 }
 
 export interface MudrecEntry {
@@ -110,6 +146,20 @@ export interface MudrecEntry {
   answer?: string;
   error?: string;
   notice?: string;
+  diaryWrite?: DiaryWrite;
+  /** Только у команд, кроме «В дневник». Бейдж появляется после кнопки. */
+  answerDiary?: AnswerDiary;
+  mentor?: MentorTrack;
+  /** Локальная правка цитаты, мысли или ответа. */
+  edited?: boolean;
+  /** Правка ещё не отправлялась в дневник после последней записи. */
+  diaryStale?: boolean;
+  /** Реле ответило 2xx на POST /command. Этот request_id больше не отправляется. */
+  accepted?: boolean;
+  /** Сколько POST /command ушли без 2xx. */
+  postAttempts?: number;
+  /** Раньше этого времени, мс, повтор не делается. */
+  postRetryAt?: number;
 }
 
 export interface MudrecSelectionInput {

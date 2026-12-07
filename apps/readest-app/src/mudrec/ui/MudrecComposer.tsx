@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import './mudrec.css';
 
 import { eventDispatcher } from '@/utils/event';
 import { MUDREC_COMMANDS, type MudrecCommandId } from '../commands';
+import { placeMudrecMenu, selectionBoxFromRange, type MudrecBox } from '../placeMenu';
+import { stitchQuotes } from '../quoteJoin';
+import { clearHeldQuote, getHeldQuote, holdQuote, mergeHeldContext } from '../quoteHold';
 import { encodeBlob } from '../image';
 import { parseTags } from '../payload';
 import { useMudrecStore } from '../store';
@@ -27,7 +30,13 @@ export interface MudrecFigure {
 export interface MudrecComposerProps {
   quote: string;
   range?: Range | null;
+  /** Прямоугольник выделения в координатах окна. Иначе берётся из range. */
+  anchor?: MudrecBox | null;
   book: MudrecBookRef;
+  /** Ключ открытой книги. Смена книги сбрасывает начало цитаты. */
+  bookKey?: string;
+  /** Уже сохранённые куски. Новый quote приклеивается к ним. */
+  priorPieces?: string[];
   location: MudrecLocation;
   source: 'menu' | 'palette' | 'card';
   /** Родительская карточка, если цитата взята из её ответа. */
@@ -53,7 +62,10 @@ const commandForDigit = (key: string | undefined) => {
 const MudrecComposer: React.FC<MudrecComposerProps> = ({
   quote,
   range,
+  anchor,
   book,
+  bookKey,
+  priorPieces,
   location,
   source,
   origin,
@@ -66,6 +78,11 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
 }) => {
   const submitStore = useMudrecStore((state) => state.submit);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [placed, setPlaced] = useState<{ left: number; top: number } | null>(null);
+  const shownQuote = priorPieces?.length ? stitchQuotes([...priorPieces, quote]) : quote;
+  const [quoteDraft, setQuoteDraft] = useState(shownQuote);
+  const [editingQuote, setEditingQuote] = useState(false);
+  const quoteEdited = useRef(false);
   const [thought, setThought] = useState('');
   const [tags, setTags] = useState('');
   const [sending, setSending] = useState(false);
@@ -84,7 +101,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   thoughtRef.current = thought;
   tagsRef.current = tags;
   attachRef.current = attachPage;
-  quoteRef.current = quote;
+  quoteRef.current = quoteDraft;
   originRef.current = origin;
   bookRef.current = book;
   locationRef.current = location;
@@ -119,9 +136,16 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       }
     }
     const here = locationRef.current;
+    const repaired = (prepared.quote ?? quoteRef.current).trim();
+    const auto = priorPieces?.length ? stitchQuotes([...priorPieces, repaired]) : repaired;
+    const quoteText = (quoteEdited.current ? quoteRef.current : auto).trim();
+    const held = getHeldQuote();
+    const context = priorPieces?.length
+      ? mergeHeldContext(held?.context, prepared.context, quoteText)
+      : prepared.context;
     const input: MudrecSelectionInput = {
       command,
-      quote: (prepared.quote ?? quoteRef.current).trim(),
+      quote: quoteText,
       thought: thoughtRef.current,
       tags: parseTags(tagsRef.current),
       book: bookRef.current,
@@ -129,7 +153,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
         ...here,
         chapter: here.chapter || prepared.context?.chapter || '',
       },
-      ...(prepared.context ? { context: prepared.context } : {}),
+      ...(context ? { context } : {}),
       ...(image ? { image } : {}),
       ...(originRef.current ? { origin: originRef.current } : {}),
     };
@@ -142,6 +166,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
           timeout: 4000,
         });
       }
+      clearHeldQuote();
       onClose();
     } catch (error) {
       eventDispatcher.dispatch('toast', {
@@ -153,6 +178,50 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       setSending(false);
     }
   };
+
+  const continueQuote = () => {
+    const text = quoteRef.current.trim();
+    if (!text) return;
+    let gathered: { context?: MudrecContext } = {};
+    try {
+      gathered = gatherRef.current?.() ?? {};
+    } catch {
+      gathered = {};
+    }
+    const existing = getHeldQuote();
+    holdQuote({
+      bookKey,
+      title: bookRef.current.title,
+      author: bookRef.current.author,
+      pieces: [text],
+      location: locationRef.current,
+      context: mergeHeldContext(existing?.context, gathered.context, text),
+      origin: originRef.current ?? existing?.origin,
+      book: bookRef.current,
+    });
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!quoteEdited.current) setQuoteDraft(shownQuote);
+  }, [shownQuote]);
+
+  useLayoutEffect(() => {
+    const el = dialogRef.current;
+    const box = anchor ?? (range ? selectionBoxFromRange(range) : null);
+    if (!el || !box) {
+      setPlaced(null);
+      return;
+    }
+    const size = el.getBoundingClientRect();
+    setPlaced(
+      placeMudrecMenu(
+        box,
+        { width: size.width || 280, height: size.height || 360 },
+        { width: window.innerWidth, height: window.innerHeight },
+      ),
+    );
+  }, [anchor, range]);
 
   useEffect(() => {
     dialogRef.current?.focus();
@@ -222,6 +291,12 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       const typing =
         !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
       if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === 'c' || event.key === 'C' || event.key === 'с' || event.key === 'С') {
+        event.preventDefault();
+        event.stopPropagation();
+        continueQuote();
+        return;
+      }
       const command = commandForDigit(event.key);
       if (!command) return;
       event.preventDefault();
@@ -232,6 +307,10 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       const key = (event.detail as { event?: KeyboardEvent } | undefined)?.event?.key;
       if (key === 'Escape') {
         onClose();
+        return true;
+      }
+      if (key === 'c' || key === 'C' || key === 'с' || key === 'С') {
+        continueQuote();
         return true;
       }
       const command = commandForDigit(key);
@@ -269,13 +348,57 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       data-testid='mudrec-composer'
       data-source={source}
       onMouseDown={keepSelection}
-      className='mudrec-menu fixed end-6 top-24 z-[80] flex max-h-[min(640px,calc(100vh-8rem))] flex-col overflow-hidden outline-none'
+      className={`mudrec-menu z-[80] flex max-h-[min(640px,calc(100vh-8rem))] flex-col overflow-hidden outline-none ${placed ? 'mudrec-menu-anchored' : 'fixed end-6 top-24'}`}
+      style={placed ? { left: placed.left, top: placed.top } : undefined}
     >
       <h2 className='mudrec-kicker'>Мудрец</h2>
       <p className='mudrec-hint'>
         {source === 'palette' ? 'Палитра · Ctrl+Shift+K' : 'По выделению'}
       </p>
       <div className='min-h-0 overflow-y-auto'>
+        <div className='mudrec-quote-box'>
+          {editingQuote ? (
+            <textarea
+              className='mudrec-field mudrec-quote-edit'
+              data-testid='mudrec-quote-edit'
+              aria-label='Цитата'
+              rows={4}
+              value={quoteDraft}
+              onChange={(event) => {
+                quoteEdited.current = true;
+                setQuoteDraft(event.target.value);
+              }}
+            />
+          ) : (
+            <button
+              type='button'
+              className='mudrec-quote-preview'
+              data-testid='mudrec-quote-preview'
+              title='Нажмите, чтобы поправить цитату перед отправкой'
+              onClick={() => setEditingQuote(true)}
+            >
+              <span>{quoteDraft}</span>
+              <span className='mudrec-pencil' aria-hidden>
+                ✎
+              </span>
+            </button>
+          )}
+          <p className='mudrec-hint'>
+            Нажмите на цитату, чтобы поправить. В поле цифры 1–9 команду не запускают.
+          </p>
+          <button
+            type='button'
+            className='mudrec-continue'
+            data-testid='mudrec-continue'
+            title='Кусок оборвался на следующей странице. Клавиша C'
+            onClick={continueQuote}
+          >
+            Цитата продолжается →
+          </button>
+          <p className='mudrec-hint'>
+            Клавиша C — запомнить кусок и выделить продолжение на следующей странице.
+          </p>
+        </div>
         {MUDREC_COMMANDS.map((command) => (
           <button
             key={command.id}

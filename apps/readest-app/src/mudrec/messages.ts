@@ -21,6 +21,24 @@ export const POLL_INTERVAL_MS = 4000;
 /** Сколько ждать ответ, прежде чем карточка перестанет молча висеть на «жду ответ…». */
 export const ANSWER_WAIT_LIMIT_MS = 5 * 60 * 1000;
 
+/** После mentor=sent без текста ответа. */
+export const MENTOR_SLOW_AFTER_MS = 10 * 60 * 1000;
+
+/** Опрос GET /status, пока карточка в queued_offline. */
+export const MENTOR_STATUS_POLL_MS = 30 * 1000;
+
+/**
+ * POST /command ждёт дольше минуты: медленное реле не должно выглядеть как обрыв.
+ * Обрыв по этому времени — повод для редкого повтора, не для новой записи каждый опрос.
+ */
+export const RELAY_POST_TIMEOUT_MS = 90 * 1000;
+
+/** Сколько раз можно послать один request_id, так и не получив 2xx. */
+export const COMMAND_RETRY_LIMIT = 5;
+
+/** Паузы после 1-й, 2-й, 3-й и 4-й неудачной отправки. Пятая — последняя. */
+export const COMMAND_RETRY_BACKOFF_MS = [5_000, 30_000, 2 * 60_000, 10 * 60_000] as const;
+
 export const ANSWER_LATE_MESSAGE = 'Ответа нет больше 5 минут';
 
 export const RELAY_UNREACHABLE_MESSAGE = 'Нет связи с реле — проверьте, запущено ли оно';
