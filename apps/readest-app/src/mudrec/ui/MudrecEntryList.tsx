@@ -79,6 +79,7 @@ export const MudrecEntryList: React.FC<{
   now?: number;
   relayUnreachable?: boolean;
   onSaveDiary?: (requestId: string, options?: { force?: boolean }) => Promise<void>;
+  onRetryMentor?: (requestId: string) => void;
   onUpdate?: (requestId: string, fields: CardEditFields) => void;
   onDelete?: (requestId: string) => void;
   onSynthesize?: (requestId: string) => void;
@@ -88,6 +89,7 @@ export const MudrecEntryList: React.FC<{
   now = Date.now(),
   relayUnreachable = false,
   onSaveDiary,
+  onRetryMentor,
   onUpdate,
   onDelete,
   onSynthesize,
@@ -135,7 +137,10 @@ export const MudrecEntryList: React.FC<{
         const id = entry.request.request_id;
         const editing = editingId === id;
         const statusText =
-          badge || entry.mentor?.state === 'auth_error' || entry.status === 'pending'
+          badge ||
+          entry.mentor?.state === 'auth_error' ||
+          entry.mentor?.state === 'error' ||
+          entry.status === 'pending'
             ? null
             : !diaryCommand && (entry.status === 'diary' || saveBadge)
               ? null
@@ -231,6 +236,16 @@ export const MudrecEntryList: React.FC<{
                   >
                     {saveBadge}
                   </span>
+                )}
+                {entry.mentor?.state === 'error' && (
+                  <button
+                    type='button'
+                    className='mudrec-diary-btn mudrec-retry'
+                    data-testid='mudrec-retry-mentor'
+                    onClick={() => onRetryMentor?.(id)}
+                  >
+                    Повторить
+                  </button>
                 )}
                 {retryQueued && (
                   <button

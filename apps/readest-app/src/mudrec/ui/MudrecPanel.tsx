@@ -31,6 +31,7 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
   const relayUnreachable = useMudrecStore((state) => state.relayUnreachable);
   const hydrate = useMudrecStore((state) => state.hydrate);
   const saveToDiary = useMudrecStore((state) => state.saveToDiary);
+  const retryMentor = useMudrecStore((state) => state.retryMentor);
   const updateCard = useMudrecStore((state) => state.updateCard);
   const deleteCard = useMudrecStore((state) => state.deleteCard);
   const restoreCard = useMudrecStore((state) => state.restoreCard);
@@ -185,6 +186,7 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
         now={now}
         relayUnreachable={relayUnreachable}
         onSaveDiary={saveToDiary}
+        onRetryMentor={retryMentor}
         onUpdate={updateCard}
         onSynthesize={(requestId) => {
           setAnchorId(requestId);

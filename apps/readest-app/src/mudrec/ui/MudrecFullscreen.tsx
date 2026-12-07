@@ -40,6 +40,7 @@ export const MudrecFullscreen: React.FC<{
   onSubmit,
 }) => {
   const saveToDiary = useMudrecStore((state) => state.saveToDiary);
+  const retryMentor = useMudrecStore((state) => state.retryMentor);
   const updateCard = useMudrecStore((state) => state.updateCard);
   const deleteCard = useMudrecStore((state) => state.deleteCard);
   const submit = useMudrecStore((state) => state.submit);
@@ -232,6 +233,7 @@ export const MudrecFullscreen: React.FC<{
                   <MudrecEntryList
                     entries={[selected]}
                     onSaveDiary={saveToDiary}
+                    onRetryMentor={retryMentor}
                     onUpdate={updateCard}
                     onDelete={(requestId) => {
                       deleteCard(requestId);

@@ -138,7 +138,13 @@ export interface DiaryWrite {
   path?: string;
 }
 
-export type MentorState = 'sent' | 'queued_offline' | 'auth_error' | 'answered' | 'relay_down';
+export type MentorState =
+  | 'sent'
+  | 'queued_offline'
+  | 'auth_error'
+  | 'answered'
+  | 'relay_down'
+  | 'error';
 
 /** Поле `mentor` у команд, кроме «В дневник». Нет объекта — старое реле. */
 export interface MentorTrack {

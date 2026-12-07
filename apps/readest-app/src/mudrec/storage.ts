@@ -62,6 +62,7 @@ const MENTOR_STATES: readonly MentorState[] = [
   'auth_error',
   'answered',
   'relay_down',
+  'error',
 ];
 
 const pick = (value: object, key: string): unknown => (value as { [key: string]: unknown })[key];

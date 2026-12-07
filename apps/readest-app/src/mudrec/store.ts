@@ -41,6 +41,9 @@ const mergeTick = (
     if (entry.diaryWrite?.state === 'written' && next.diaryWrite?.state !== 'written') return entry;
     if (entry.answerDiary?.state === 'written' && next.answerDiary?.state !== 'written')
       return entry;
+    if (entry.status === 'answered' && entry.answer && next.status === 'pending' && !next.answer) {
+      return entry;
+    }
     return next;
   });
 };
@@ -59,6 +62,8 @@ interface MudrecState {
   saveToDiary: (requestId: string, options?: { force?: boolean }) => Promise<void>;
   /** GET /status для карточек «В дневник» в очереди. */
   refreshDiaryQueue: () => Promise<void>;
+  /** Повтор POST /command после mentor=error. Тот же request_id уходит ещё раз. */
+  retryMentor: (requestId: string) => void;
   updateCard: (
     requestId: string,
     fields: { quote: string; thought: string; answer: string },
@@ -225,11 +230,30 @@ export const useMudrecStore = create<MudrecState>((set, get) => ({
     });
     return run;
   },
+  retryMentor: (requestId) => {
+    const entries = get().entries.map((entry) => {
+      if (entry.request.request_id !== requestId || entry.mentor?.state !== 'error') return entry;
+      const { postRetryAt: _drop, accepted: _accepted, ...rest } = entry;
+      return {
+        ...rest,
+        status: 'pending' as const,
+        delivery: 'queued' as const,
+        error: undefined,
+        postAttempts: 0,
+        mentor: undefined,
+      };
+    });
+    saveEntries(entries);
+    set({ entries });
+    void get().tick();
+  },
   tick: async () => {
     const state = get();
     let entries = await retryQueued(state.entries, state.relayUrl);
     entries = await pullMentorStatus(entries, state.relayUrl);
     const pulled = await pullAnswers(entries, state.relayUrl);
+    // Раньше сюда попадало `entries` до pullAnswers, и ответ из /answers терялся.
+    entries = pulled.entries;
     entries = withoutDeleted(mergeTick(state.entries, entries, get().entries));
     const entriesChanged = JSON.stringify(entries) !== JSON.stringify(get().entries);
     if (entriesChanged) saveEntries(entries);
