@@ -8,13 +8,14 @@ import {
   getHeldQuote,
   subscribeHeldQuote,
 } from '../quoteHold';
-import { useMudrecSync } from '../useMudrecSync';
+import { useDiaryQueueSync, useMudrecSync } from '../useMudrecSync';
 
 import './mudrec.css';
 
 /** Держит опрос реле и плашку «начало цитаты сохранено», пока открыта книга. */
 const MudrecSync: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
   useMudrecSync();
+  useDiaryQueueSync();
   const held = useSyncExternalStore(subscribeHeldQuote, getHeldQuote, () => null);
   useEffect(() => {
     if (bookKey) forgetQuoteIfOtherBook(bookKey);

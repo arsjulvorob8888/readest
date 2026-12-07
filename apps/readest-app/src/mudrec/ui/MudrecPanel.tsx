@@ -9,7 +9,7 @@ import { POLL_INTERVAL_MS } from '../messages';
 import type { MudrecBox } from '../placeMenu';
 import { heldForBook } from '../quoteHold';
 import { readMudrecCardSelection } from '../selection';
-import { useMudrecSync } from '../useMudrecSync';
+import { useDiaryQueuePoll, useDiaryQueueSync, useMudrecSync } from '../useMudrecSync';
 import { useMudrecStore } from '../store';
 import type { MudrecBookRef, MudrecEntry, MudrecLocation } from '../types';
 import MudrecComposer from './MudrecComposer';
@@ -42,6 +42,8 @@ const MudrecPanel: React.FC<{ bookKey?: string }> = ({ bookKey }) => {
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [undo, setUndo] = useState<MudrecEntry | null>(null);
   useMudrecSync();
+  useDiaryQueueSync();
+  useDiaryQueuePoll();
 
   const waiting = entries.some((entry) => entry.delivery === 'sent' && entry.status === 'pending');
 

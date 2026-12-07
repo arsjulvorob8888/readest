@@ -371,6 +371,20 @@
   opacity: 0.4;
 }
 
+.mudrec-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mudrec-retry .mudrec-dot {
+  margin-top: 0;
+}
+
+.mudrec-diary-btn[aria-busy='true'] {
+  opacity: 1;
+}
+
 /* Одна реакция для всех кнопок панели и полноэкранного вида. */
 .mudrec-panel button,
 .mudrec-full button {
