@@ -22,12 +22,15 @@ const HISTORY_KEY = 'readrok.mudrec.history';
 const URL_KEY = 'readrok.mudrec.relayUrl';
 const DELETED_KEY = 'readrok.mudrec.deleted';
 const COUNTS_KEY = 'readrok.mudrec.synthesisCounts';
+const TOPICS_KEY = 'readrok.mudrec.topics';
+const TOPIC_MEMORY = 10;
 
 const memory = {
   history: null as string | null,
   url: null as string | null,
   deleted: null as string | null,
   counts: null as string | null,
+  topics: null as string | null,
 };
 
 const bucket = (): Storage | null => {
@@ -291,13 +294,17 @@ const synthesisFromStored = (value: unknown): SynthesisWire | undefined => {
   }
   const a = sideFromStored(pick(value, 'a'));
   if (!a) return undefined;
-  const b = sideFromStored(pick(value, 'b'));
+  const bRaw = pick(value, 'b');
+  const b = bRaw === null ? null : sideFromStored(bRaw);
   const own = clipStored(pick(value, 'own'), 8000);
+  const topic = clipStored(pick(value, 'topic'), 200);
   return {
     mode: mode as SynthesisMode,
     a,
+    ...(bRaw === null ? { b: null } : {}),
     ...(b ? { b } : {}),
     ...(own ? { own } : {}),
+    ...(topic ? { topic } : {}),
   };
 };
 
@@ -329,6 +336,37 @@ const writeCounts = (counts: Record<string, number>): void => {
 
 /** Сколько раз карточка уже была стороной синтеза. Только локально. */
 export const loadSynthesisCounts = (): Record<string, number> => readCounts();
+
+/** Последние темы «Синтеза с темой», новые сверху, не больше десяти. */
+export const loadRecentTopics = (): string[] => {
+  const store = bucket();
+  const raw = store ? store.getItem(TOPICS_KEY) : memory.topics;
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim().slice(0, 200))
+      .slice(0, TOPIC_MEMORY);
+  } catch {
+    return [];
+  }
+};
+
+export const rememberTopic = (topic: string): string[] => {
+  const clean = topic.trim().slice(0, 200);
+  if (!clean) return loadRecentTopics();
+  const next = [clean, ...loadRecentTopics().filter((item) => item !== clean)].slice(
+    0,
+    TOPIC_MEMORY,
+  );
+  const store = bucket();
+  const raw = JSON.stringify(next);
+  if (store) store.setItem(TOPICS_KEY, raw);
+  else memory.topics = raw;
+  return next;
+};
 
 export const bumpSynthesisCounts = (ids: string[]): void => {
   const counts = readCounts();

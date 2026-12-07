@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RelayFetch } from '@/mudrec/client';
@@ -8,6 +8,7 @@ import {
   farWeight,
   oppositeScore,
   pickPartner,
+  quotesAreSame,
   suggestDailyPair,
   type SynthesisCandidate,
 } from '@/mudrec/synthesisPick';
@@ -186,7 +187,7 @@ describe('тело синтеза для реле', () => {
     expect(payload.synthesis?.own).toHaveLength(8000);
     expect(payload.synthesis?.a.quote).toHaveLength(4000);
     expect(payload.synthesis?.a.answer).toHaveLength(2000);
-    expect(payload.synthesis?.a.thought).toBeUndefined();
+    expect(payload.synthesis?.a.thought).toBe('');
     expect(payload.synthesis?.a.location?.page).toBeUndefined();
     expect(payload.synthesis?.a.location?.percent).toBeUndefined();
     expect(payload.synthesis && 'b' in payload.synthesis).toBe(false);
@@ -347,7 +348,7 @@ describe('вид «Синтез»', () => {
     expect(screen.getByText('Цитата беты про спор')).toBeTruthy();
   });
 
-  it('пустой текст спрашивает, затем шлёт своё и считает синтезы', async () => {
+  it('пустой текст сразу уходит, своя мысль не берётся с карточки B', async () => {
     const sent: MudrecSelectionInput[] = [];
     useMudrecStore.setState({ entries: [cardA, cardB], hydrated: true });
     render(
@@ -362,10 +363,13 @@ describe('вид «Синтез»', () => {
         }}
       />,
     );
+    expect(
+      screen.getByPlaceholderText('Напиши свою третью мысль: что связывает A и B?'),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Показать версию Мудреца' }));
-    expect(screen.getByText('Сначала попробуй сам — или всё равно показать?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Попробую сам' }));
-    expect(sent).toHaveLength(0);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.synthesis?.own).toBe('');
+    expect(sent[0]?.synthesis?.cardB?.request.request_id).toBe(cardB.request.request_id);
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Что их связывает? Какая третья мысль рождается?' }),
       {
@@ -373,14 +377,14 @@ describe('вид «Синтез»', () => {
       },
     );
     fireEvent.click(screen.getByRole('button', { name: 'Показать версию Мудреца' }));
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.command).toBe('synthesis');
-    expect(sent[0]?.synthesis?.own).toBe('третья мысль');
-    expect(sent[0]?.synthesis?.mode === 'far' || sent[0]?.synthesis?.mode === 'opposite').toBe(
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.command).toBe('synthesis');
+    expect(sent[1]?.synthesis?.own).toBe('третья мысль');
+    expect(sent[1]?.synthesis?.mode === 'far' || sent[1]?.synthesis?.mode === 'opposite').toBe(
       true,
     );
-    expect(sent[0]?.synthesis?.cardA.request.request_id).toBe(cardA.request.request_id);
-    expect(sent[0]?.synthesis?.cardB?.request.request_id).toBe(cardB.request.request_id);
+    expect(sent[1]?.synthesis?.cardA.request.request_id).toBe(cardA.request.request_id);
+    expect(sent[1]?.synthesis?.cardB?.request.request_id).toBe(cardB.request.request_id);
   });
 
   it('отправка пишет карточку и увеличивает локальный счётчик', async () => {
@@ -439,5 +443,173 @@ describe('вид «Синтез»', () => {
     render(<MudrecEntryList entries={[cardA]} onSynthesize={(id) => opens.push(id)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Синтез' }));
     expect(opens).toEqual([cardA.request.request_id]);
+  });
+
+  it('кнопка «Синтез с темой…» отдаёт эту карточку', () => {
+    const opens: string[] = [];
+    render(<MudrecEntryList entries={[cardA]} onSynthesizeTopic={(id) => opens.push(id)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Синтез с темой…' }));
+    expect(opens).toEqual([cardA.request.request_id]);
+  });
+});
+
+describe('одинаковые цитаты и тема', () => {
+  it('не ставит в пару одну и ту же цитату', () => {
+    expect(quotesAreSame('Человек есть мера…', 'человек есть мера...')).toBe(true);
+    expect(quotesAreSame('Человек есть мера всех вещей', '  Человек, есть мера всех вещей. ')).toBe(
+      true,
+    );
+    expect(
+      quotesAreSame('короткая цитата про меру', 'Короткая цитата про меру и ещё одно предложение'),
+    ).toBe(true);
+    expect(quotesAreSame('ИИ', 'любовь и война')).toBe(false);
+    const anchor = candidate({
+      id: 'anchor',
+      quote: 'Человек есть мера всех вещей',
+      bookTitle: 'Письма',
+    });
+    const twin = candidate({
+      id: 'twin',
+      quote: 'человек есть мера всех вещей…',
+      bookTitle: 'Письма',
+      createdAt: '2010-01-01T00:00:00.000Z',
+    });
+    const other = candidate({
+      id: 'other',
+      quote: 'совсем другая мысль о саде',
+      bookTitle: 'Сад',
+    });
+    const now = Date.parse('2026-12-06T00:00:00.000Z');
+    expect(pickPartner('far', anchor, [anchor, twin], () => 0.99, new Set(), now)).toBeNull();
+    expect(pickPartner('far', anchor, [anchor, twin, other], () => 0.99, new Set(), now)?.id).toBe(
+      'other',
+    );
+    expect(suggestDailyPair([anchor, twin], () => 0, new Set(), now)).toBeNull();
+  });
+
+  it('одинаковая цитата не прячет b и не кладёт мысль B в own', () => {
+    const cardA = entry({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      quote: 'Человек есть мера всех вещей.',
+      thought: 'первая',
+      answer: 'ответ A',
+    });
+    const cardB = entry({
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      quote: 'человек есть мера всех вещей…',
+      thought: 'Крокодил',
+      answer: 'ответ B',
+    });
+    const payload = buildSynthesisPayload({
+      requestId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      createdAt: '2026-12-06T21:15:00.000Z',
+      mode: 'far',
+      cardA,
+      cardB,
+      own: '',
+    });
+    expect(payload.thought).toBe('');
+    expect(payload.synthesis?.own).toBeUndefined();
+    expect(payload.synthesis?.topic).toBeUndefined();
+    expect(payload.synthesis?.a.thought).toBe('первая');
+    expect(payload.synthesis?.b?.thought).toBe('Крокодил');
+    expect(payload.synthesis?.a.answer).toBe('ответ A');
+    expect(payload.synthesis?.b?.answer).toBe('ответ B');
+    expect(payload.synthesis?.b?.request_id).toBe(cardB.request.request_id);
+    expect(keys(payload.synthesis?.a ?? {})).toEqual([
+      'answer',
+      'book',
+      'location',
+      'quote',
+      'request_id',
+      'thought',
+    ]);
+    expect(keys(payload.synthesis?.b ?? {})).toEqual([
+      'answer',
+      'book',
+      'location',
+      'quote',
+      'request_id',
+      'thought',
+    ]);
+  });
+
+  it('тема уходит как b: null и строка не длиннее 200', () => {
+    const cardA = entry({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      quote: 'Цитата',
+      thought: 'мысль',
+      answer: 'ответ',
+    });
+    const payload = buildSynthesisPayload({
+      requestId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      createdAt: '2026-12-06T21:15:00.000Z',
+      mode: 'near',
+      cardA,
+      cardB: null,
+      own: 'своя',
+      topic: 'И'.repeat(250),
+    });
+    expect(payload.synthesis?.b).toBeNull();
+    expect(payload.synthesis?.topic).toHaveLength(200);
+    expect(payload.synthesis?.own).toBe('своя');
+    expect(payload.thought).toBe('своя');
+    expect(payload.synthesis?.a.answer).toBe('ответ');
+    expect(payload.synthesis?.a.thought).toBe('мысль');
+    expect(keys(payload.synthesis ?? {})).toEqual(['a', 'b', 'mode', 'own', 'topic']);
+    saveEntries([
+      {
+        request: payload,
+        status: 'pending',
+        delivery: 'sent',
+      },
+    ]);
+    const stored = loadEntries()[0]?.request.synthesis;
+    expect(stored?.b).toBeNull();
+    expect(stored?.topic).toHaveLength(200);
+  });
+
+  it('в виде показывает отказ от одинаковой пары и шлёт тему', async () => {
+    const same = 'Одна и та же цитата Честерфилда про меру.';
+    const left = entry({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      quote: same,
+      thought: 'первая',
+      title: 'Письма',
+    });
+    const right = entry({
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      quote: `${same}…`,
+      thought: 'Крокодил',
+      title: 'Письма к сыну',
+    });
+    const sent: MudrecSelectionInput[] = [];
+    render(
+      <MudrecFullscreen
+        entries={[left, right]}
+        initialView='synthesis'
+        onClose={() => {}}
+        onSubmit={async (input) => {
+          sent.push(input);
+          return { ok: true };
+        }}
+      />,
+    );
+    expect(screen.getByText('Нет пары с другой цитатой.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Выбрать самому' }));
+    fireEvent.click(screen.getByRole('button', { name: /Письма к сыну/ }));
+    expect(screen.getByText('Цитаты почти одинаковые. Можно отправить и так.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'С темой' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Показать версию Мудреца' }));
+    expect(screen.getByRole('alert').textContent).toContain('Напишите тему');
+    expect(sent).toHaveLength(0);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Тема или слово' }), {
+      target: { value: 'любовь' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Показать версию Мудреца' }));
+    expect(sent[0]?.synthesis?.topic).toBe('любовь');
+    expect(sent[0]?.synthesis?.cardB).toBeNull();
+    expect(sent[0]?.synthesis?.own).toBe('');
+    expect(sent[0]?.synthesis?.cardA.request.thought).toBe('первая');
   });
 });

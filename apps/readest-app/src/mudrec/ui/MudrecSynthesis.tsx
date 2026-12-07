@@ -2,10 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 
-import { loadDeletedIds, loadSynthesisCounts } from '../storage';
+import { loadDeletedIds, loadRecentTopics, loadSynthesisCounts, rememberTopic } from '../storage';
 import {
   SYNTHESIS_MODES,
   pickPartner,
+  quotesAreSame,
   suggestDailyPair,
   type Rng,
   type SynthesisCandidate,
@@ -48,10 +49,11 @@ const openPair = (
     if (firstPartner) return { mode: first, anchorId: named.id, partnerId: firstPartner.id };
     const secondPartner = pickPartner(second, named, pool, rng, deleted);
     if (secondPartner) return { mode: second, anchorId: named.id, partnerId: secondPartner.id };
-    return { mode: 'continue', anchorId: named.id, partnerId: null };
+    return { mode: 'far', anchorId: named.id, partnerId: null };
   }
   const daily = suggestDailyPair(pool, rng, deleted);
   if (daily) return { mode: daily.mode, anchorId: daily.anchor.id, partnerId: daily.partner.id };
+  if (pool.length >= 2) return { mode: 'far', anchorId: pool[0]?.id ?? null, partnerId: null };
   return { mode: 'continue', anchorId: pool[0]?.id ?? null, partnerId: null };
 };
 
@@ -95,9 +97,10 @@ const Side: React.FC<{ mark: string; entry: MudrecEntry; count: number }> = ({
 export const MudrecSynthesis: React.FC<{
   entries: MudrecEntry[];
   initialAnchorId?: string | null;
+  initialVariant?: 'pair' | 'topic';
   rng?: Rng;
   onSubmit: (input: MudrecSelectionInput) => Promise<{ ok: boolean; message?: string }>;
-}> = ({ entries, initialAnchorId, rng = Math.random, onSubmit }) => {
+}> = ({ entries, initialAnchorId, initialVariant = 'pair', rng = Math.random, onSubmit }) => {
   const counts = loadSynthesisCounts();
   const deleted = useMemo(() => new Set(loadDeletedIds()), [entries]);
   const pool = useMemo(
@@ -111,10 +114,14 @@ export const MudrecSynthesis: React.FC<{
     () => new Map(entries.map((entry) => [entry.request.request_id, entry])),
     [entries],
   );
+  const [variant, setVariant] = useState<'pair' | 'topic'>(initialVariant);
   const [pair, setPair] = useState(() => openPair(entries, initialAnchorId, rng));
   const [own, setOwn] = useState('');
+  const [topic, setTopic] = useState('');
+  const [topics, setTopics] = useState<string[]>(() => loadRecentTopics());
   const [picking, setPicking] = useState(false);
-  const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [sameQuoteWarn, setSameQuoteWarn] = useState(false);
+  const [topicMissing, setTopicMissing] = useState(false);
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState('');
   const [timerMin, setTimerMin] = useState<3 | 4 | 5>(5);
@@ -136,8 +143,10 @@ export const MudrecSynthesis: React.FC<{
   const hint = SYNTHESIS_MODES.find((mode) => mode.id === pair.mode)?.hint ?? '';
 
   const applyMode = (mode: SynthesisMode) => {
-    if (!anchor) {
+    setSameQuoteWarn(false);
+    if (variant === 'topic' || !anchor) {
       setPair({ mode, anchorId: pair.anchorId, partnerId: null });
+      setPicking(false);
       return;
     }
     const partner = mode === 'continue' ? null : pickPartner(mode, anchor, pool, rng, deleted);
@@ -150,26 +159,35 @@ export const MudrecSynthesis: React.FC<{
     const skip = new Set(deleted);
     if (pair.partnerId) skip.add(pair.partnerId);
     const next = pickPartner(pair.mode, anchor, pool, rng, skip);
+    setSameQuoteWarn(false);
     if (next) setPair({ ...pair, partnerId: next.id });
   };
 
   const choose = (id: string) => {
-    if (pair.mode === 'continue') {
+    const picked = byId.get(id);
+    if (variant === 'topic' || pair.mode === 'continue') {
       setPair({ ...pair, anchorId: id, partnerId: null });
+      setSameQuoteWarn(false);
     } else if (id !== pair.anchorId) {
       setPair({ ...pair, partnerId: id });
+      setSameQuoteWarn(
+        Boolean(
+          anchorEntry && picked && quotesAreSame(anchorEntry.request.quote, picked.request.quote),
+        ),
+      );
     }
     setPicking(false);
   };
 
-  const send = async (force: boolean) => {
+  const send = async () => {
     if (!anchorEntry || sending) return;
     const text = own.trim();
-    if (!text && !force) {
-      setConfirmEmpty(true);
+    const theme = topic.trim().slice(0, 200);
+    if (variant === 'topic' && !theme) {
+      setTopicMissing(true);
       return;
     }
-    setConfirmEmpty(false);
+    setTopicMissing(false);
     setSending(true);
     try {
       const result = await onSubmit({
@@ -182,10 +200,12 @@ export const MudrecSynthesis: React.FC<{
         synthesis: {
           mode: pair.mode,
           cardA: anchorEntry,
-          cardB: pair.mode === 'continue' ? null : (partnerEntry ?? null),
+          cardB: variant === 'topic' || pair.mode === 'continue' ? null : (partnerEntry ?? null),
           own: text,
+          ...(variant === 'topic' ? { topic: theme } : {}),
         },
       });
+      if (result.ok && variant === 'topic') setTopics(rememberTopic(theme));
       setNote(
         result.ok
           ? 'Вопрос ушёл Мудрецу. Ответ появится карточкой.'
@@ -196,9 +216,38 @@ export const MudrecSynthesis: React.FC<{
     }
   };
 
+  const showPair = variant === 'pair';
+
   return (
     <div className='mudrec-synthesis' data-testid='mudrec-synthesis'>
-      <p className='mudrec-hint'>Синтез дня — пара уже предложена. Тип и карточки можно сменить.</p>
+      <div className='mudrec-segments' role='group' aria-label='Вид синтеза'>
+        <button
+          type='button'
+          aria-pressed={variant === 'pair'}
+          onClick={() => {
+            setVariant('pair');
+            setTopicMissing(false);
+          }}
+        >
+          Две карточки
+        </button>
+        <button
+          type='button'
+          aria-pressed={variant === 'topic'}
+          onClick={() => {
+            setVariant('topic');
+            setSameQuoteWarn(false);
+            setPair((current) => ({ ...current, partnerId: null }));
+          }}
+        >
+          С темой
+        </button>
+      </div>
+      <p className='mudrec-hint'>
+        {showPair
+          ? 'Синтез дня — пара уже предложена. Тип и карточки можно сменить.'
+          : 'Одна карточка и свободная тема. Режим и своя мысль тоже уходят Мудрецу.'}
+      </p>
       <div className='mudrec-segments' role='group' aria-label='Тип пары'>
         {SYNTHESIS_MODES.map((mode) => (
           <button
@@ -216,39 +265,61 @@ export const MudrecSynthesis: React.FC<{
       {anchorEntry ? (
         <div className='mudrec-synth-pair'>
           <Side mark='A' entry={anchorEntry} count={counts[anchorEntry.request.request_id] ?? 0} />
-          {pair.mode !== 'continue' && partnerEntry && (
+          {showPair && pair.mode !== 'continue' && partnerEntry && (
             <Side
               mark='B'
               entry={partnerEntry}
               count={counts[partnerEntry.request.request_id] ?? 0}
             />
           )}
-          {pair.mode !== 'continue' && !partnerEntry && (
-            <p className='mudrec-hint'>Подходящей второй карточки нет.</p>
+          {showPair && pair.mode !== 'continue' && !partnerEntry && (
+            <p className='mudrec-hint'>Нет пары с другой цитатой.</p>
           )}
         </div>
       ) : (
         <p className='mudrec-hint'>Пока нет карточек. Сначала спросите Мудреца.</p>
       )}
+      {sameQuoteWarn && (
+        <p className='mudrec-hint' role='status'>
+          Цитаты почти одинаковые. Можно отправить и так.
+        </p>
+      )}
       <div className='mudrec-actions'>
-        <button
-          type='button'
-          className='mudrec-readd'
-          disabled={pair.mode === 'continue'}
-          onClick={another}
-        >
-          Другая пара
-        </button>
-        <button type='button' className='mudrec-readd' onClick={() => setPicking((open) => !open)}>
-          Выбрать самому
-        </button>
+        {showPair ? (
+          <>
+            <button
+              type='button'
+              className='mudrec-readd'
+              disabled={pair.mode === 'continue'}
+              onClick={another}
+            >
+              Другая пара
+            </button>
+            <button
+              type='button'
+              className='mudrec-readd'
+              onClick={() => setPicking((open) => !open)}
+            >
+              Выбрать самому
+            </button>
+          </>
+        ) : (
+          <button
+            type='button'
+            className='mudrec-readd'
+            onClick={() => setPicking((open) => !open)}
+          >
+            Выбрать карточку
+          </button>
+        )}
       </div>
       {picking && (
         <ul className='mudrec-compact'>
           {entries
             .filter((entry) => !deleted.has(entry.request.request_id))
             .filter(
-              (entry) => pair.mode === 'continue' || entry.request.request_id !== pair.anchorId,
+              (entry) =>
+                !showPair || pair.mode === 'continue' || entry.request.request_id !== pair.anchorId,
             )
             .map((entry) => (
               <li key={entry.request.request_id}>
@@ -265,6 +336,38 @@ export const MudrecSynthesis: React.FC<{
               </li>
             ))}
         </ul>
+      )}
+      {!showPair && (
+        <div className='mudrec-topic'>
+          <label className='mudrec-hint'>
+            Тема или слово
+            <input
+              className='mudrec-field'
+              aria-label='Тема или слово'
+              maxLength={200}
+              value={topic}
+              placeholder='любовь, война, ИИ'
+              onChange={(event) => {
+                setTopic(event.target.value.slice(0, 200));
+                setTopicMissing(false);
+              }}
+            />
+          </label>
+          {topicMissing && (
+            <p className='mudrec-error' role='alert'>
+              Напишите тему или слово.
+            </p>
+          )}
+          {topics.length > 0 && (
+            <div className='mudrec-segments' aria-label='Недавние темы'>
+              {topics.map((item) => (
+                <button key={item} type='button' onClick={() => setTopic(item)}>
+                  {item}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
       <div className='mudrec-timer'>
         <span className='mudrec-hint'>Мягкий таймер, не мешает отправке</span>
@@ -290,27 +393,17 @@ export const MudrecSynthesis: React.FC<{
         <textarea
           className='mudrec-field'
           aria-label='Что их связывает? Какая третья мысль рождается?'
+          placeholder='Напиши свою третью мысль: что связывает A и B?'
           rows={5}
           value={own}
           onChange={(event) => setOwn(event.target.value)}
         />
       </label>
-      {confirmEmpty && (
-        <p className='mudrec-confirm' role='status'>
-          Сначала попробуй сам — или всё равно показать?
-          <button type='button' className='mudrec-readd' onClick={() => setConfirmEmpty(false)}>
-            Попробую сам
-          </button>
-          <button type='button' className='mudrec-diary-btn' onClick={() => void send(true)}>
-            Всё равно показать
-          </button>
-        </p>
-      )}
       <button
         type='button'
         className='mudrec-diary-btn'
         disabled={!anchorEntry || sending}
-        onClick={() => void send(false)}
+        onClick={() => void send()}
       >
         Показать версию Мудреца
       </button>
