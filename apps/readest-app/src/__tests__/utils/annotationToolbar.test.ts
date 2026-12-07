@@ -16,25 +16,69 @@ import {
   MUDREC_LABEL_BUTTON,
   getToolbarItems,
   getToolbarGroupStarts,
+  selectionPopupActions,
 } from '@/utils/annotationToolbar';
+import type { AnnotationToolType } from '@/types/annotator';
 
 describe('annotationToolbar helpers', () => {
   test('ALL_ANNOTATION_TOOL_TYPES matches the button registry order', () => {
     expect(ALL_ANNOTATION_TOOL_TYPES).toEqual(annotationToolButtons.map((b) => b.type));
   });
 
-  test('default toolbar is the eight non-share tools in canonical order', () => {
+  test('default toolbar keeps copy, note, dictionary, translate and proofread', () => {
     expect(DEFAULT_ANNOTATION_TOOLBAR_ITEMS).toEqual([
+      'copy',
+      'annotate',
+      'dictionary',
+      'translate',
+      'proofread',
+    ]);
+    expect(DEFAULT_ANNOTATION_TOOLBAR_ITEMS).not.toContain('highlight');
+    expect(DEFAULT_ANNOTATION_TOOLBAR_ITEMS).not.toContain('search');
+    expect(DEFAULT_ANNOTATION_TOOLBAR_ITEMS).not.toContain('tts');
+    expect(DEFAULT_ANNOTATION_TOOLBAR_ITEMS).not.toContain('share');
+    expect(ALL_ANNOTATION_TOOL_TYPES).toEqual(
+      expect.arrayContaining(['highlight', 'search', 'tts']),
+    );
+    expect(getAvailableToolTypes(undefined, true, true)).toEqual(
+      expect.arrayContaining(['highlight', 'search', 'tts']),
+    );
+  });
+
+  test('selection popup puts «В дневник» immediately before «Мудрец»', () => {
+    expect(selectionPopupActions(undefined, false)).toEqual([
+      'copy',
+      'annotate',
+      'dictionary',
+      'translate',
+      'proofread',
+      'diary',
+      'mudrec',
+    ]);
+    expect(selectionPopupActions(['highlight', 'search', 'tts'], true)).toEqual([
+      'highlight',
+      'search',
+      'tts',
+      'diary',
+      'mudrec',
+    ]);
+  });
+
+  test('a saved copy of the old default drops highlight, search and speak', () => {
+    expect(
+      getToolbarToolTypes(
+        ['copy', 'highlight', 'annotate', 'search', 'dictionary', 'translate', 'tts', 'proofread'],
+        false,
+      ),
+    ).toEqual(['copy', 'annotate', 'dictionary', 'translate', 'proofread']);
+  });
+
+  test('a toolbar that still lists highlight keeps it', () => {
+    expect(getToolbarToolTypes(['copy', 'highlight', 'annotate'], false)).toEqual([
       'copy',
       'highlight',
       'annotate',
-      'search',
-      'dictionary',
-      'translate',
-      'tts',
-      'proofread',
     ]);
-    expect(DEFAULT_ANNOTATION_TOOLBAR_ITEMS).not.toContain('share');
   });
 
   test('copylink is opt-in: off the default toolbar, offered in the available tray', () => {
@@ -205,18 +249,28 @@ describe('supportsProofread', () => {
 });
 
 describe('shouldShowHighlightOptions (#5983)', () => {
-  const toolbarWithHighlight = DEFAULT_ANNOTATION_TOOLBAR_ITEMS;
-  const toolbarWithoutHighlight = removeToolFromToolbar(
-    DEFAULT_ANNOTATION_TOOLBAR_ITEMS,
+  const toolbarWithHighlight: AnnotationToolType[] = [
+    'copy',
     'highlight',
-  );
+    'annotate',
+    'dictionary',
+    'translate',
+    'proofread',
+  ];
+  const toolbarWithoutHighlight: AnnotationToolType[] = [
+    'copy',
+    'annotate',
+    'dictionary',
+    'translate',
+    'proofread',
+  ];
 
   test('shown for a fresh selection when the highlight tool is on the toolbar', () => {
     expect(shouldShowHighlightOptions(toolbarWithHighlight, {})).toBe(true);
   });
 
-  test('hidden for a fresh selection when the highlight tool is off the toolbar', () => {
-    expect(shouldShowHighlightOptions(toolbarWithoutHighlight, {})).toBe(false);
+  test('stays visible for a fresh selection even when a custom toolbar left highlight out', () => {
+    expect(shouldShowHighlightOptions(['copy', 'annotate', 'search'], {})).toBe(true);
   });
 
   test('always shown for an already-annotated selection', () => {
@@ -235,6 +289,37 @@ describe('shouldShowHighlightOptions (#5983)', () => {
 
   test('hidden with no selection', () => {
     expect(shouldShowHighlightOptions(toolbarWithHighlight, null)).toBe(false);
+  });
+
+  test('the default toolbar keeps the colour row without the highlight button', () => {
+    const tools = getToolbarToolTypes(undefined, false);
+    expect(tools).not.toContain('highlight');
+    expect(shouldShowHighlightOptions(tools, {})).toBe(true);
+    expect(shouldShowHighlightOptions(tools, { popup: true })).toBe(false);
+    expect(shouldShowHighlightOptions(tools, { annotated: true })).toBe(true);
+    expect(shouldShowHighlightOptions(getToolbarToolTypes(['copy', 'highlight'], false), {})).toBe(
+      true,
+    );
+  });
+
+  test('the default bar stays one row with diary, Мудрец and the colour strip', () => {
+    const tools = getToolbarToolTypes(undefined, false);
+    const layout = getSelectionToolbarLayout({
+      toolCount: tools.length + 1,
+      separatorCount: 0,
+      separatorSize: 12,
+      maxPopupWidth: 300,
+      windowMaxWidth: 1280,
+      toolPitch: 44,
+      rowHeight: 44,
+      highlightMinWidth: 236,
+      allowLabel: true,
+    });
+    expect(layout.rows).toBe(1);
+    expect(layout.showMudrecLabel).toBe(true);
+    expect(layout.width).toBeGreaterThanOrEqual(236);
+    expect(layout.width).toBeGreaterThanOrEqual(tools.length * 32 + 32 + 64);
+    expect(layout.width).toBeLessThanOrEqual(1280);
   });
 });
 

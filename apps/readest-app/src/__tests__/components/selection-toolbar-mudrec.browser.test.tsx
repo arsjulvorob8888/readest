@@ -59,6 +59,7 @@ vi.mock('@/app/reader/utils/annotatorUtil', () => ({
   applyNoteBubbleTransition: () => {},
 }));
 
+import { PiNotebook } from 'react-icons/pi';
 import AnnotationPopup from '@/app/reader/components/annotator/AnnotationPopup';
 import { annotationToolButtons } from '@/app/reader/components/annotator/AnnotationTools';
 import MudrecMenuIcon from '@/mudrec/ui/MudrecMenuIcon';
@@ -107,9 +108,10 @@ const renderBar = (
   theme: 'default-light' | 'default-dark',
   dir: 'up' | 'down' = 'up',
 ) => {
-  const layout = layoutFor(source.length, windowWidth);
+  const layout = layoutFor(source.length + 1, windowWidth);
   const buttons = [
     ...source,
+    { tooltipText: 'В дневник', Icon: PiNotebook, onClick: () => {} },
     {
       tooltipText: 'Мудрец',
       label: layout.showMudrecLabel ? 'Мудрец' : undefined,

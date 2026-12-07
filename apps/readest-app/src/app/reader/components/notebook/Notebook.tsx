@@ -15,6 +15,13 @@ import { useSwipeToDismiss } from '@/hooks/useSwipeToDismiss';
 import { usePanelResize } from '@/hooks/usePanelResize';
 import { eventDispatcher } from '@/utils/event';
 import { BookNote } from '@/types/book';
+import { getBookProgress } from '@/store/readerProgressStore';
+import { buildNotebookMudrecInput, notebookMudrecEnabled } from '@/mudrec/notebookPayload';
+import { locationFromReader } from '@/mudrec/payload';
+import { useMudrecStore } from '@/mudrec/store';
+import type { MudrecBookRef, MudrecLocation } from '@/mudrec/types';
+import MudrecComposer from '@/mudrec/ui/MudrecComposer';
+import { useNotebookDocumentStore } from '@/store/notebookDocumentStore';
 import { getBookDirFromLanguage } from '@/utils/book';
 import { getDirFromUILanguage } from '@/utils/rtl';
 import { getPanelHorizontalInsetStyle, getPanelTopInset } from '@/utils/insets';
@@ -70,6 +77,12 @@ const Notebook: React.FC = () => {
   // tablet a panel that can pin beside the page (#7730).
   const isMobile = window.innerWidth < 640;
   const [isFullHeightInMobile, setIsFullHeightInMobile] = useState(isMobile);
+  const [mudrecAsk, setMudrecAsk] = useState<{
+    quote: string;
+    thought: string;
+    book: MudrecBookRef;
+    location: MudrecLocation;
+  } | null>(null);
 
   const hideNotebook = useCallback(() => {
     if (sideBarBookKey) void flushNotebookDocument(sideBarBookKey);
@@ -197,6 +210,63 @@ const Notebook: React.FC = () => {
 
   const bookData = useBookData(sideBarBookKey);
   const bookConfig = useBookConfig(sideBarBookKey);
+
+  const revealMudrec = () => {
+    if (!sideBarBookKey) return;
+    const config = getConfig(sideBarBookKey);
+    if (config) {
+      setConfig(sideBarBookKey, {
+        viewSettings: { ...config.viewSettings, sideBarTab: 'mudrec' },
+      });
+    }
+    setSearchBarVisible(false);
+    setSideBarVisible(true);
+    if (window.innerWidth < 640) hideNotebook();
+  };
+
+  const askMudrec = () => {
+    if (!sideBarBookKey || !bookData?.book) return;
+    const bookHash = sideBarBookKey.split('-')[0]!;
+    const session = useNotebookDocumentStore.getState().sessions[bookHash];
+    if (!session) return;
+    const progress = getBookProgress(sideBarBookKey);
+    const reading = locationFromReader({
+      cfi: progress?.location,
+      page: progress?.page,
+      chapter: progress?.sectionLabel,
+      fraction: progress?.fraction,
+    });
+    const editing = useNotebookStore.getState().notebookEditAnnotation;
+    const sameBook = !editing?.bookHash || editing.bookHash === bookHash;
+    const draft = {
+      content: session.content,
+      selectionStart: session.selectionStart,
+      selectionEnd: session.selectionEnd,
+      attached:
+        editing && sameBook
+          ? {
+              type: editing.type,
+              text: editing.text,
+              note: editing.note,
+              cfi: editing.cfi,
+              page: editing.page,
+            }
+          : null,
+      book: {
+        title: bookData.book.title ?? '',
+        author: bookData.book.author ?? '',
+      },
+      reading,
+    };
+    if (!notebookMudrecEnabled(draft)) return;
+    const input = buildNotebookMudrecInput(draft, 'deepen');
+    setMudrecAsk({
+      quote: input.quote,
+      thought: input.thought,
+      book: input.book,
+      location: input.location,
+    });
+  };
   if (!sideBarBookKey) return null;
   const excerptNotes = (bookConfig?.booknotes ?? [])
     .filter((note) => note.type === 'excerpt' && note.text && !note.deletedAt)
@@ -316,6 +386,7 @@ const Notebook: React.FC = () => {
             handleOpenAnnotations={handleOpenAnnotations}
             excerpts={excerptNotes}
             onDeleteExcerpt={handleDeleteExcerpt}
+            onAskMudrec={askMudrec}
           />
         )}
         <div
@@ -325,6 +396,22 @@ const Notebook: React.FC = () => {
           <NotebookTabNavigation activeTab={notebookActiveTab} onTabChange={handleTabChange} />
         </div>
       </div>
+      {mudrecAsk && (
+        <MudrecComposer
+          quote={mudrecAsk.quote}
+          initialThought={mudrecAsk.thought}
+          book={mudrecAsk.book}
+          bookKey={sideBarBookKey}
+          location={mudrecAsk.location}
+          source='notebook'
+          onClose={() => setMudrecAsk(null)}
+          onSubmit={async (input) => {
+            const result = await useMudrecStore.getState().submit(input);
+            revealMudrec();
+            return result;
+          }}
+        />
+      )}
     </>
   ) : null;
 };

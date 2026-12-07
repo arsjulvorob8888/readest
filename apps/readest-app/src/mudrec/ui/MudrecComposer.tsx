@@ -38,7 +38,9 @@ export interface MudrecComposerProps {
   /** Уже сохранённые куски. Новый quote приклеивается к ним. */
   priorPieces?: string[];
   location: MudrecLocation;
-  source: 'menu' | 'palette' | 'card';
+  source: 'menu' | 'palette' | 'card' | 'notebook';
+  /** Уже написанная мысль: текст блокнота. В меню выделения поле пустое. */
+  initialThought?: string;
   /** Родительская карточка, если цитата взята из её ответа. */
   origin?: MudrecAnswerOrigin;
   onClose: () => void;
@@ -75,6 +77,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   capturePage,
   figure,
   onCopy,
+  initialThought = '',
 }) => {
   const submitStore = useMudrecStore((state) => state.submit);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -83,7 +86,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   const [quoteDraft, setQuoteDraft] = useState(shownQuote);
   const [editingQuote, setEditingQuote] = useState(false);
   const quoteEdited = useRef(false);
-  const [thought, setThought] = useState('');
+  const [thought, setThought] = useState(initialThought);
   const [tags, setTags] = useState('');
   const [sending, setSending] = useState(false);
   const [attachPage, setAttachPage] = useState(false);
@@ -353,52 +356,58 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
     >
       <h2 className='mudrec-kicker'>Мудрец</h2>
       <p className='mudrec-hint'>
-        {source === 'palette' ? 'Палитра · Ctrl+Shift+K' : 'По выделению'}
+        {source === 'palette'
+          ? 'Палитра · Ctrl+Shift+K'
+          : source === 'notebook'
+            ? 'Из блокнота'
+            : 'По выделению'}
       </p>
       <div className='min-h-0 overflow-y-auto'>
-        <div className='mudrec-quote-box'>
-          {editingQuote ? (
-            <textarea
-              className='mudrec-field mudrec-quote-edit'
-              data-testid='mudrec-quote-edit'
-              aria-label='Цитата'
-              rows={4}
-              value={quoteDraft}
-              onChange={(event) => {
-                quoteEdited.current = true;
-                setQuoteDraft(event.target.value);
-              }}
-            />
-          ) : (
+        {(shownQuote.trim() || quoteDraft.trim()) && (
+          <div className='mudrec-quote-box'>
+            {editingQuote ? (
+              <textarea
+                className='mudrec-field mudrec-quote-edit'
+                data-testid='mudrec-quote-edit'
+                aria-label='Цитата'
+                rows={4}
+                value={quoteDraft}
+                onChange={(event) => {
+                  quoteEdited.current = true;
+                  setQuoteDraft(event.target.value);
+                }}
+              />
+            ) : (
+              <button
+                type='button'
+                className='mudrec-quote-preview'
+                data-testid='mudrec-quote-preview'
+                title='Нажмите, чтобы поправить цитату перед отправкой'
+                onClick={() => setEditingQuote(true)}
+              >
+                <span>{quoteDraft}</span>
+                <span className='mudrec-pencil' aria-hidden>
+                  ✎
+                </span>
+              </button>
+            )}
+            <p className='mudrec-hint'>
+              Нажмите на цитату, чтобы поправить. В поле цифры 1–9 команду не запускают.
+            </p>
             <button
               type='button'
-              className='mudrec-quote-preview'
-              data-testid='mudrec-quote-preview'
-              title='Нажмите, чтобы поправить цитату перед отправкой'
-              onClick={() => setEditingQuote(true)}
+              className='mudrec-continue'
+              data-testid='mudrec-continue'
+              title='Кусок оборвался на следующей странице. Клавиша C'
+              onClick={continueQuote}
             >
-              <span>{quoteDraft}</span>
-              <span className='mudrec-pencil' aria-hidden>
-                ✎
-              </span>
+              Цитата продолжается →
             </button>
-          )}
-          <p className='mudrec-hint'>
-            Нажмите на цитату, чтобы поправить. В поле цифры 1–9 команду не запускают.
-          </p>
-          <button
-            type='button'
-            className='mudrec-continue'
-            data-testid='mudrec-continue'
-            title='Кусок оборвался на следующей странице. Клавиша C'
-            onClick={continueQuote}
-          >
-            Цитата продолжается →
-          </button>
-          <p className='mudrec-hint'>
-            Клавиша C — запомнить кусок и выделить продолжение на следующей странице.
-          </p>
-        </div>
+            <p className='mudrec-hint'>
+              Клавиша C — запомнить кусок и выделить продолжение на следующей странице.
+            </p>
+          </div>
+        )}
         {MUDREC_COMMANDS.map((command) => (
           <button
             key={command.id}

@@ -72,8 +72,10 @@ export const buildRequest = (
     });
   }
   const quote = input.quote.trim();
+  const thought = input.thought.trim();
   const image = input.image?.data ? input.image : undefined;
-  if (!quote && !image) throw new Error('Нет выделенного текста');
+  // Цитата пустая у свободной заметки: мысль её заменяет. Картинка — как раньше.
+  if (!quote && !image && !thought) throw new Error('Нет выделенного текста');
   const chapter = (input.location.chapter || input.context?.chapter || '').trim();
   const tags = input.tags.map((tag) => tag.trim()).filter(Boolean);
   const origin = input.origin
@@ -83,7 +85,7 @@ export const buildRequest = (
     request_id: requestId(),
     command: command.label,
     quote,
-    thought: input.thought.trim(),
+    thought,
     tags: origin ? withAnswerTag(tags) : tags,
     book: {
       title: input.book.title.trim(),

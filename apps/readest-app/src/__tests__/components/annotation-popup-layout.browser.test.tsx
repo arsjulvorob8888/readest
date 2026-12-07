@@ -84,9 +84,15 @@ vi.mock('@/app/reader/utils/annotatorUtil', () => ({
 
 // ── Real component imports ──────────────────────────────────────────────
 
+import { PiNotebook } from 'react-icons/pi';
 import AnnotationPopup from '@/app/reader/components/annotator/AnnotationPopup';
 import { annotationToolButtons } from '@/app/reader/components/annotator/AnnotationTools';
-import { DEFAULT_ANNOTATION_TOOLBAR_ITEMS, getToolbarGrid } from '@/utils/annotationToolbar';
+import MudrecMenuIcon from '@/mudrec/ui/MudrecMenuIcon';
+import {
+  DEFAULT_ANNOTATION_TOOLBAR_ITEMS,
+  getSelectionToolbarLayout,
+  getToolbarGrid,
+} from '@/utils/annotationToolbar';
 
 // ── Constants ───────────────────────────────────────────────────────────
 
@@ -105,13 +111,38 @@ const WRAPPER_H = POPUP_Y + POPUP_H + 14; // +14 for triangle below
 
 // Render the default-enabled tools (Share is hidden by default; users add it
 // via Customize Toolbar), matching what the popup shows out of the box.
-const toolButtons = annotationToolButtons
+const iconButtons = annotationToolButtons
   .filter((button) => DEFAULT_ANNOTATION_TOOLBAR_ITEMS.includes(button.type))
   .map(({ label, Icon }) => ({
     tooltipText: label,
     Icon,
     onClick: vi.fn(),
   }));
+// Older tests slice this list. The live popup appends diary and Мудрец.
+const toolButtons = iconButtons;
+
+const defaultLayout = getSelectionToolbarLayout({
+  toolCount: iconButtons.length + 1,
+  separatorCount: 0,
+  separatorSize: 12,
+  maxPopupWidth: 300,
+  windowMaxWidth: 1280,
+  toolPitch: 44,
+  rowHeight: 44,
+  highlightMinWidth: 90 + 122 + 3 * 8,
+  allowLabel: true,
+});
+
+const defaultPopupButtons = [
+  ...iconButtons,
+  { tooltipText: 'В дневник', Icon: PiNotebook, onClick: vi.fn() },
+  {
+    tooltipText: 'Мудрец',
+    label: defaultLayout.showMudrecLabel ? 'Мудрец' : undefined,
+    Icon: MudrecMenuIcon,
+    onClick: vi.fn(),
+  },
+];
 
 // Browser-mode matcher types are unavailable to tsgo; cast once here.
 const expectElement = (locator: unknown) =>
@@ -188,9 +219,60 @@ afterEach(() => {
 
 // ── Tests ───────────────────────────────────────────────────────────────
 
+const renderDefaultChrome = (userColors: UserHighlightColor[] = []) => {
+  mockUserColors = userColors;
+  const width = defaultLayout.width;
+  const height = defaultLayout.height;
+  return render(
+    <div
+      data-theme='default-dark'
+      style={{
+        position: 'relative',
+        width,
+        height: OPTIONS_OFFSET + height + 14,
+        overflow: 'visible',
+      }}
+    >
+      <AnnotationPopup
+        bookKey='test'
+        isVertical={false}
+        buttons={defaultPopupButtons}
+        notes={[]}
+        position={{ dir: 'up', point: { x: 0, y: OPTIONS_OFFSET } }}
+        trianglePosition={{
+          dir: 'up',
+          point: { x: width / 2, y: OPTIONS_OFFSET + height },
+        }}
+        highlightOptionsVisible
+        selectedStyle='highlight'
+        selectedColor='yellow'
+        popupWidth={width}
+        popupHeight={height}
+        toolbarColumns={defaultLayout.rows > 1 ? defaultLayout.columns : undefined}
+        onHighlight={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    </div>,
+  );
+};
+
 describe('AnnotationPopup layout screenshot', () => {
   it('default 5 colors — controls align with toolbar edges', async () => {
-    const { container } = renderPopup();
+    expect(defaultLayout.rows).toBe(1);
+    expect(defaultLayout.showMudrecLabel).toBe(true);
+    const { container } = renderDefaultChrome();
+    const names = [...container.querySelectorAll('.selection-buttons button')].map((button) =>
+      button.getAttribute('aria-label'),
+    );
+    expect(names).toEqual([
+      'Copy',
+      'Annotate',
+      'Dictionary',
+      'Translate',
+      'Proofread',
+      'В дневник',
+      'Мудрец',
+    ]);
     const wrapper = container.firstElementChild as HTMLElement;
     await expectElement(page.elementLocator(wrapper)).toMatchScreenshot(
       'annotation-popup-5-colors',
@@ -198,7 +280,7 @@ describe('AnnotationPopup layout screenshot', () => {
   });
 
   it('5+5 user colors — color strip grows, gap shrinks', async () => {
-    const { container } = renderPopup([
+    const { container } = renderDefaultChrome([
       { hex: '#f97316' },
       { hex: '#06b6d4' },
       { hex: '#ec4899' },
@@ -212,7 +294,7 @@ describe('AnnotationPopup layout screenshot', () => {
   });
 
   it('5+10 user colors — extra colors scroll', async () => {
-    const { container } = renderPopup([
+    const { container } = renderDefaultChrome([
       { hex: '#f97316' },
       { hex: '#06b6d4' },
       { hex: '#ec4899' },

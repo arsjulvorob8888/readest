@@ -261,9 +261,10 @@ test('places the selection toolbar inside the safe area off the Duo', () => {
 // #8013: on a phone, the tools past the ninth scrolled out of sight with no
 // scrollbar. They take a second row, and the toolbar is placed at that height.
 test.each([
-  // Eight icons stay on one row; «Мудрец» is added as a label past the 300px cap.
-  [8, { width: 300 + 68, height: 44, columns: undefined }],
-  // Ten icons already wrap, so «Мудрец» takes an icon slot: 11 tools, 6 per row.
+  // Eight icons plus «В дневник» wrap. The colour row's 236px floor is wider
+  // than five 44px columns, so the wrapped bar takes that floor.
+  [8, { width: 236, height: 88, columns: 5 }],
+  // Ten icons plus the diary icon already wrap; «Мудрец» shares the second row.
   [10, { width: 6 * 44, height: 88, columns: 6 }],
 ])('sizes a toolbar of %i tools to rows that fit', (count, size) => {
   h.viewSettings.annotationToolbarItems = [
@@ -309,7 +310,9 @@ test.each([
   [
     ['copy', 'separator', 'search', 'dictionary'],
     'Search',
-    { width: 3 * 44 + 12 + 68, height: 44 },
+    // Four icons, the diary icon and the separator sit under the colour row,
+    // then «Мудрец» adds its label: 236 + 68.
+    { width: 236 + 68, height: 44 },
   ],
   [
     [

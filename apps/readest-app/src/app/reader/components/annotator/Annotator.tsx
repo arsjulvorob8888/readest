@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { PiNotebook } from 'react-icons/pi';
 import { RiDeleteBinLine } from 'react-icons/ri';
 
 import * as CFI from 'foliate-js/epubcfi.js';
@@ -83,9 +84,9 @@ import { AnnotationLinkType, buildAnnotationUrl } from '@/utils/deeplink';
 import { DEFAULT_NOTE_EXPORT_CONFIG } from '@/services/constants';
 import { canShareText, shareSelectedText } from '@/utils/share';
 import {
-  getToolbarToolTypes,
   getToolbarGroupStarts,
   getSelectionToolbarLayout,
+  selectionPopupActions,
   shouldShowHighlightOptions,
   supportsProofread,
 } from '@/utils/annotationToolbar';
@@ -116,8 +117,12 @@ import { annotationToolButtons } from './AnnotationTools';
 import { buildMudrecContext } from '@/mudrec/context';
 import { capturePageImage } from '@/mudrec/image';
 import { locationFromReader } from '@/mudrec/payload';
+import { diaryActionNotice } from '@/mudrec/relayResult';
 import { copyBelongsToMudrecCard } from '@/mudrec/selection';
-import { heldForBook } from '@/mudrec/quoteHold';
+import { clearHeldQuote, heldForBook, mergeHeldContext } from '@/mudrec/quoteHold';
+import { stitchQuotes } from '@/mudrec/quoteJoin';
+import { useMudrecStore } from '@/mudrec/store';
+import type { MudrecSelectionInput } from '@/mudrec/types';
 import MudrecComposer from '@/mudrec/ui/MudrecComposer';
 import MudrecMenuIcon from '@/mudrec/ui/MudrecMenuIcon';
 import MudrecSync from '@/mudrec/ui/MudrecSync';
@@ -360,6 +365,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     settings.globalReadSettings.highlightStyles[selectedStyle],
   );
   const androidTouchEndRef = useRef(false);
+  const diaryInFlightRef = useRef(false);
   // Whether a finger is down, from the iOS native touch observer.
   const iosTouchActiveRef = useRef(false);
   // Holds a quick action that fired while the user is still touching the screen
@@ -427,19 +433,24 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const annotPopupMaxWidth = Math.min(useResponsiveSize(300), maxWidth);
   const annotPopupToolSize = useResponsiveSize(44);
   const annotPopupSeparatorSize = useResponsiveSize(12);
-  const toolbarToolTypes = getToolbarToolTypes(
+  const popupActions = selectionPopupActions(
     viewSettings.annotationToolbarItems,
     canShare,
     isSystemDictionarySupported(),
+  );
+  const toolbarToolTypes = popupActions.filter(
+    (action): action is AnnotationToolType => action !== 'diary' && action !== 'mudrec',
   );
   const toolbarGroupStarts = getToolbarGroupStarts(
     viewSettings.annotationToolbarItems,
     canShare,
     isSystemDictionarySupported(),
   );
-  // «Мудрец» is always on the bar, so the color row's compact threshold has
-  // to count it too: four icon tools plus the label is five buttons.
-  const renderedButtonCount = toolbarToolTypes.length + 1;
+  // «В дневник» is one more icon. «Мудрец» is the label the layout adds on a
+  // single row, or one more icon when the row already wraps. renderedButtonCount
+  // is both of those plus the configured tools.
+  const diaryIconCount = popupActions.includes('diary') ? 1 : 0;
+  const renderedButtonCount = popupActions.length;
   const compactToolbar = renderedButtonCount <= 4;
   const highlightOptionsGap = compactToolbar ? 4 : 8;
   // Three 30px styles, a four- or five-color pill (100px or 122px), and three gaps;
@@ -454,10 +465,11 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   const highlightOptionsAvailable = shouldShowHighlightOptions(toolbarToolTypes, selection ?? null);
   const showsNotes = annotationNotes.length > 0 || !!noteEditorTarget;
   const annotPopupRowHeight = useResponsiveSize(44);
-  // The tools that don't fit wrap onto more rows (#8013). «Мудрец» is part of
-  // that count: a one-row bar grows to fit the word, a tight bar uses the icon.
+  // The tools that don't fit wrap onto more rows (#8013). The diary icon is
+  // counted with them; «Мудрец» grows the row for its word, or takes an icon
+  // slot when the row is already full.
   const toolbarLayout = getSelectionToolbarLayout({
-    toolCount: toolbarToolTypes.length,
+    toolCount: toolbarToolTypes.length + diaryIconCount,
     separatorCount: toolbarGroupStarts.size,
     separatorSize: annotPopupSeparatorSize,
     maxPopupWidth: annotPopupMaxWidth,
@@ -3104,8 +3116,123 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     })
     .filter((button): button is NonNullable<typeof button> => button !== null);
 
+  const readingProgress = getBookProgress(bookKey);
+  const mudrecLocation = locationFromReader({
+    cfi: selection?.cfi,
+    page: readingProgress?.page || selection?.page,
+    chapter: readingProgress?.sectionLabel,
+    fraction: readingProgress?.fraction,
+  });
+
+  const saveSelectionToDiary = () => {
+    if (!selection?.text || diaryInFlightRef.current) return;
+    const book = {
+      title: bookData.book?.title ?? '',
+      author: bookData.book?.author ?? '',
+    };
+    const held = heldForBook(bookKey, book);
+    let prepared: { quote?: string; context?: ReturnType<typeof buildMudrecContext>['context'] } =
+      {};
+    try {
+      prepared = buildMudrecContext({
+        range: selection.range,
+        ranges:
+          selection.segments?.map((segment) => segment.range) ??
+          (selection.range ? [selection.range] : []),
+        quote: selection.text,
+        toc: bookData.bookDoc?.toc,
+        cfi: selection.cfi || readingProgress?.location,
+        sectionLabel: readingProgress?.sectionLabel,
+        compareCfi: (item, target) => {
+          try {
+            return CFI.compare(item, target);
+          } catch {
+            return 1;
+          }
+        },
+        page: mudrecLocation.page,
+        totalPages: readingProgress?.pageinfo?.total ?? bookData.book?.progress?.[1] ?? null,
+        percent: mudrecLocation.percent,
+        sectionIndex: readingProgress?.index ?? readingProgress?.section?.current ?? null,
+        book: bookData.book,
+        metadata: bookData.bookDoc?.metadata,
+        notes: bookData.config?.booknotes,
+      });
+    } catch {
+      prepared = {};
+    }
+    const repaired = (prepared.quote ?? selection.text).trim();
+    const quoteText = held?.pieces.length ? stitchQuotes([...held.pieces, repaired]) : repaired;
+    const context = held?.pieces.length
+      ? mergeHeldContext(held.context, prepared.context, quoteText)
+      : prepared.context;
+    const here = held?.pieces.length ? held.location : mudrecLocation;
+    const input: MudrecSelectionInput = {
+      command: 'diary',
+      quote: quoteText,
+      thought: '',
+      tags: [],
+      book,
+      location: {
+        ...here,
+        chapter: here.chapter || prepared.context?.chapter || '',
+      },
+      ...(context ? { context } : {}),
+    };
+    diaryInFlightRef.current = true;
+    handleDismissPopupAndSelection();
+    void useMudrecStore
+      .getState()
+      .submit(input)
+      .then((result) => {
+        clearHeldQuote();
+        const entry = useMudrecStore
+          .getState()
+          .entries.find(
+            (item) => item.request.command === 'В дневник' && item.request.quote === quoteText,
+          );
+        const failed =
+          entry?.diaryWrite?.state === 'error' || entry?.diaryWrite?.state === 'unreachable';
+        eventDispatcher.dispatch('toast', {
+          type: failed ? 'warning' : 'info',
+          message: diaryActionNotice(entry?.diaryWrite, result.message),
+          timeout: failed ? 4000 : 2500,
+        });
+      })
+      .catch((error: unknown) => {
+        eventDispatcher.dispatch('toast', {
+          type: 'warning',
+          message: error instanceof Error ? error.message : 'Не удалось отправить',
+          timeout: 4000,
+        });
+      })
+      .finally(() => {
+        diaryInFlightRef.current = false;
+      });
+  };
+
   const popupButtons = [
     ...toolButtons,
+    // The Highlight icon is off the default bar. An existing highlight still
+    // needs Delete, which used to be that same button.
+    ...(selectionAnnotated && !toolbarToolTypes.includes('highlight')
+      ? [
+          {
+            tooltipText: _('Delete Highlight'),
+            Icon: RiDeleteBinLine,
+            separatorBefore: false,
+            disabled: popupSelectionNoCfi,
+            onClick: () => handleHighlight(),
+          },
+        ]
+      : []),
+    {
+      tooltipText: 'В дневник',
+      Icon: PiNotebook,
+      separatorBefore: false,
+      disabled: !selection?.text,
+      onClick: saveSelectionToDiary,
+    },
     {
       tooltipText: 'Мудрец',
       label: toolbarLayout.showMudrecLabel ? 'Мудрец' : undefined,
@@ -3135,14 +3262,6 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     eventDispatcher.on('mudrec-ask-image', onAskImage);
     return () => eventDispatcher.off('mudrec-ask-image', onAskImage);
   }, [bookKey]);
-
-  const readingProgress = getBookProgress(bookKey);
-  const mudrecLocation = locationFromReader({
-    cfi: selection?.cfi,
-    page: readingProgress?.page || selection?.page,
-    chapter: readingProgress?.sectionLabel,
-    fraction: readingProgress?.fraction,
-  });
 
   // The lookup popups never deselect (handleDictionary / handleTranslation /
   // handleProofread only flip popup flags), so a genuine selection is still
