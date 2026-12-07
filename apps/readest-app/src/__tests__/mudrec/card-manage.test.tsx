@@ -167,7 +167,7 @@ describe('полноэкранный список', () => {
     ).toHaveLength(1);
     expect(isDiaryWritten(older)).toBe(false);
     expect(stepIndex(0, 1, 2)).toBe(1);
-    expect(readyMudrecViews().map((view) => view.id)).toEqual(['cards']);
+    expect(readyMudrecViews().map((view) => view.id)).toEqual(['cards', 'synthesis']);
     expect(MUDREC_VIEWS.filter((view) => !view.ready).length).toBeGreaterThan(1);
   });
 });

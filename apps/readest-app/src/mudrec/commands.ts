@@ -11,11 +11,19 @@ export const MUDREC_COMMANDS = [
   { id: 'explain_simple', label: 'Объяснить простыми словами' },
 ] as const;
 
-export type MudrecCommandId = (typeof MUDREC_COMMANDS)[number]['id'];
+/** Не в меню выделения: уходит только из вида «Синтез». */
+export const SYNTHESIS_COMMAND = { id: 'synthesis', label: 'Синтез мыслей' } as const;
+
+export type MudrecCommandId =
+  | (typeof MUDREC_COMMANDS)[number]['id']
+  | (typeof SYNTHESIS_COMMAND)['id'];
 
 export const MUDREC_COMMAND_LABELS = MUDREC_COMMANDS.map((command) => command.label);
 
-export const commandById = (id: string) => MUDREC_COMMANDS.find((command) => command.id === id);
+export const commandById = (id: string) =>
+  MUDREC_COMMANDS.find((command) => command.id === id) ??
+  (id === SYNTHESIS_COMMAND.id ? SYNTHESIS_COMMAND : undefined);
 
 export const commandByLabel = (label: string) =>
-  MUDREC_COMMANDS.find((command) => command.label === label);
+  MUDREC_COMMANDS.find((command) => command.label === label) ??
+  (label === SYNTHESIS_COMMAND.label ? SYNTHESIS_COMMAND : undefined);

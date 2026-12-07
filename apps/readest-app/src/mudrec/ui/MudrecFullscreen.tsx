@@ -13,9 +13,10 @@ import {
   type CardQuery,
 } from '../cardIndex';
 import { useMudrecStore } from '../store';
-import type { MudrecEntry } from '../types';
+import type { MudrecEntry, MudrecSelectionInput } from '../types';
 import { MUDREC_VIEWS } from '../views';
 import { MudrecEntryList } from './MudrecEntryList';
+import { MudrecSynthesis } from './MudrecSynthesis';
 
 import './mudrec.css';
 
@@ -24,12 +25,18 @@ const FOLLOWUP_ID = 'explain_simple';
 export const MudrecFullscreen: React.FC<{
   entries: MudrecEntry[];
   initialId?: string | null;
+  initialView?: string;
+  initialAnchorId?: string | null;
   onClose: () => void;
-}> = ({ entries, initialId, onClose }) => {
+  onSubmit?: (input: MudrecSelectionInput) => Promise<{ ok: boolean; message?: string }>;
+}> = ({ entries, initialId, initialView, initialAnchorId, onClose, onSubmit }) => {
   const saveToDiary = useMudrecStore((state) => state.saveToDiary);
   const updateCard = useMudrecStore((state) => state.updateCard);
   const deleteCard = useMudrecStore((state) => state.deleteCard);
   const submit = useMudrecStore((state) => state.submit);
+  const send = onSubmit ?? submit;
+  const [view, setView] = useState(initialView === 'synthesis' ? 'synthesis' : 'cards');
+  const [anchorId, setAnchorId] = useState<string | null>(initialAnchorId ?? null);
   const [query, setQuery] = useState<CardQuery>(EMPTY_CARD_QUERY);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialId ?? entries[0]?.request.request_id ?? null,
@@ -79,7 +86,7 @@ export const MudrecFullscreen: React.FC<{
     const command = commandById(FOLLOWUP_ID);
     if (!command) return;
     setQuestion('');
-    await submit({
+    await send({
       command: command.id,
       quote: selected.request.quote,
       thought: text,
@@ -95,17 +102,20 @@ export const MudrecFullscreen: React.FC<{
       <header className='mudrec-full-head'>
         <h2>Мудрец</h2>
         <div className='mudrec-views' role='tablist' aria-label='Виды'>
-          {MUDREC_VIEWS.map((view) => (
+          {MUDREC_VIEWS.map((item) => (
             <button
-              key={view.id}
+              key={item.id}
               type='button'
               role='tab'
-              aria-selected={view.id === 'cards'}
+              aria-selected={item.id === view}
               className='mudrec-view'
-              disabled={!view.ready}
-              title={view.ready ? view.label : 'Скоро'}
+              disabled={!item.ready}
+              title={item.ready ? item.label : 'Скоро'}
+              onClick={() => {
+                if (item.ready) setView(item.id);
+              }}
             >
-              {view.label}
+              {item.label}
             </button>
           ))}
         </div>
@@ -119,124 +129,137 @@ export const MudrecFullscreen: React.FC<{
           Свернуть
         </button>
       </header>
-      <div className='mudrec-full-body'>
-        <aside className='mudrec-full-list'>
-          <input
-            className='mudrec-field'
-            placeholder='Поиск по цитате, мысли, ответу'
-            aria-label='Поиск'
-            value={query.text}
-            onChange={(event) => setQuery({ ...query, text: event.target.value })}
-          />
-          <div className='mudrec-filters'>
-            <select
-              aria-label='Книга'
-              value={query.book}
-              onChange={(event) => setQuery({ ...query, book: event.target.value })}
-            >
-              <option value=''>Все книги</option>
-              {books.map((book) => (
-                <option key={book} value={book}>
-                  {book}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label='Команда'
-              value={query.command}
-              onChange={(event) => setQuery({ ...query, command: event.target.value })}
-            >
-              <option value=''>Все команды</option>
-              {commands.map((command) => (
-                <option key={command} value={command}>
-                  {command}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label='Дневник'
-              value={query.diary}
-              onChange={(event) =>
-                setQuery({ ...query, diary: event.target.value as CardQuery['diary'] })
-              }
-            >
-              <option value='all'>Дневник: все</option>
-              <option value='written'>Записано</option>
-              <option value='unwritten'>Не записано</option>
-            </select>
-            <select
-              aria-label='Порядок'
-              value={query.sort}
-              onChange={(event) =>
-                setQuery({ ...query, sort: event.target.value as CardQuery['sort'] })
-              }
-            >
-              <option value='newest'>Сначала новые</option>
-              <option value='oldest'>Сначала старые</option>
-            </select>
-          </div>
-          <ul className='mudrec-compact'>
-            {visible.map((entry) => (
-              <li key={entry.request.request_id}>
-                <button
-                  type='button'
-                  className='mudrec-compact-btn'
-                  data-active={entry.request.request_id === selected?.request.request_id}
-                  onClick={() => setSelectedId(entry.request.request_id)}
-                >
-                  <span className='mudrec-compact-title'>{entry.request.command}</span>
-                  <span>{entry.request.book.title || 'Без названия'}</span>
-                  <span>{cardStamp(entry.request.created_at)}</span>
-                  <span>{shortQuote(entry.request.quote)}</span>
-                  <span className='mudrec-badge'>
-                    {isDiaryWritten(entry) ? 'записано' : 'не записано'}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </aside>
-        <section id='mudrec-full-detail' className='mudrec-full-detail' tabIndex={-1}>
-          {selected ? (
-            <>
-              <div className='mudrec-reading'>
-                <MudrecEntryList
-                  entries={[selected]}
-                  onSaveDiary={saveToDiary}
-                  onUpdate={updateCard}
-                  onDelete={(requestId) => {
-                    deleteCard(requestId);
-                  }}
-                />
-              </div>
-              <form
-                className='mudrec-follow'
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void ask();
-                }}
+      {view === 'synthesis' ? (
+        <MudrecSynthesis
+          key={anchorId ?? 'daily'}
+          entries={entries}
+          initialAnchorId={anchorId}
+          onSubmit={send}
+        />
+      ) : (
+        <div className='mudrec-full-body'>
+          <aside className='mudrec-full-list'>
+            <input
+              className='mudrec-field'
+              placeholder='Поиск по цитате, мысли, ответу'
+              aria-label='Поиск'
+              value={query.text}
+              onChange={(event) => setQuery({ ...query, text: event.target.value })}
+            />
+            <div className='mudrec-filters'>
+              <select
+                aria-label='Книга'
+                value={query.book}
+                onChange={(event) => setQuery({ ...query, book: event.target.value })}
               >
-                <label className='mudrec-hint'>
-                  Вопрос по этой карточке
-                  <textarea
-                    className='mudrec-field'
-                    aria-label='Вопрос по этой карточке'
-                    rows={2}
-                    placeholder='Спросить простыми словами, цитата карточки приложится'
-                    value={question}
-                    onChange={(event) => setQuestion(event.target.value)}
+                <option value=''>Все книги</option>
+                {books.map((book) => (
+                  <option key={book} value={book}>
+                    {book}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label='Команда'
+                value={query.command}
+                onChange={(event) => setQuery({ ...query, command: event.target.value })}
+              >
+                <option value=''>Все команды</option>
+                {commands.map((command) => (
+                  <option key={command} value={command}>
+                    {command}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label='Дневник'
+                value={query.diary}
+                onChange={(event) =>
+                  setQuery({ ...query, diary: event.target.value as CardQuery['diary'] })
+                }
+              >
+                <option value='all'>Дневник: все</option>
+                <option value='written'>Записано</option>
+                <option value='unwritten'>Не записано</option>
+              </select>
+              <select
+                aria-label='Порядок'
+                value={query.sort}
+                onChange={(event) =>
+                  setQuery({ ...query, sort: event.target.value as CardQuery['sort'] })
+                }
+              >
+                <option value='newest'>Сначала новые</option>
+                <option value='oldest'>Сначала старые</option>
+              </select>
+            </div>
+            <ul className='mudrec-compact'>
+              {visible.map((entry) => (
+                <li key={entry.request.request_id}>
+                  <button
+                    type='button'
+                    className='mudrec-compact-btn'
+                    data-active={entry.request.request_id === selected?.request.request_id}
+                    onClick={() => setSelectedId(entry.request.request_id)}
+                  >
+                    <span className='mudrec-compact-title'>{entry.request.command}</span>
+                    <span>{entry.request.book.title || 'Без названия'}</span>
+                    <span>{cardStamp(entry.request.created_at)}</span>
+                    <span>{shortQuote(entry.request.quote)}</span>
+                    <span className='mudrec-badge'>
+                      {isDiaryWritten(entry) ? 'записано' : 'не записано'}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </aside>
+          <section id='mudrec-full-detail' className='mudrec-full-detail' tabIndex={-1}>
+            {selected ? (
+              <>
+                <div className='mudrec-reading'>
+                  <MudrecEntryList
+                    entries={[selected]}
+                    onSaveDiary={saveToDiary}
+                    onUpdate={updateCard}
+                    onDelete={(requestId) => {
+                      deleteCard(requestId);
+                    }}
+                    onSynthesize={(requestId) => {
+                      setAnchorId(requestId);
+                      setView('synthesis');
+                    }}
                   />
-                </label>
-                <button type='submit' className='mudrec-diary-btn' disabled={!question.trim()}>
-                  Спросить
-                </button>
-              </form>
-            </>
-          ) : (
-            <p className='mudrec-hint'>Нет карточек по этому фильтру.</p>
-          )}
-        </section>
-      </div>
+                </div>
+                <form
+                  className='mudrec-follow'
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void ask();
+                  }}
+                >
+                  <label className='mudrec-hint'>
+                    Вопрос по этой карточке
+                    <textarea
+                      className='mudrec-field'
+                      aria-label='Вопрос по этой карточке'
+                      rows={2}
+                      placeholder='Спросить простыми словами, цитата карточки приложится'
+                      value={question}
+                      onChange={(event) => setQuestion(event.target.value)}
+                    />
+                  </label>
+                  <button type='submit' className='mudrec-diary-btn' disabled={!question.trim()}>
+                    Спросить
+                  </button>
+                </form>
+              </>
+            ) : (
+              <p className='mudrec-hint'>Нет карточек по этому фильтру.</p>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 };
