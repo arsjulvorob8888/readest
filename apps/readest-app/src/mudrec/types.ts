@@ -192,6 +192,11 @@ export interface MudrecEntry {
   edited?: boolean;
   /** Правка ещё не отправлялась в дневник после последней записи. */
   diaryStale?: boolean;
+  /**
+   * В POST /command книга не уходит: дневник без названия, автора и места.
+   * Сама карточка книгу хранит. Поле локальное, в реле его нет.
+   */
+  diaryOmitsBook?: boolean;
   /** Реле ответило 2xx на POST /command. Этот request_id больше не отправляется. */
   accepted?: boolean;
   /** Сколько POST /command ушли без 2xx. */
@@ -207,6 +212,11 @@ export interface MudrecSelectionInput {
   tags: string[];
   book: MudrecBookRef;
   location: MudrecLocation;
+  /**
+   * false — дневник без названия, автора, главы, страницы и процента.
+   * Карточка книгу всё равно хранит. Нет поля — книга указывается, как раньше.
+   */
+  citeBook?: boolean;
   context?: MudrecContext;
   image?: MudrecImage;
   /** Есть только у выделения внутри карточки ответа. */

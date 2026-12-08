@@ -90,10 +90,12 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   const [tags, setTags] = useState('');
   const [sending, setSending] = useState(false);
   const [attachPage, setAttachPage] = useState(false);
+  const [citeBook, setCiteBook] = useState(true);
   const [activeId, setActiveId] = useState<MudrecCommandId | null>(null);
   const thoughtRef = useRef(thought);
   const tagsRef = useRef(tags);
   const attachRef = useRef(attachPage);
+  const citeBookRef = useRef(citeBook);
   const quoteRef = useRef(quote);
   const originRef = useRef(origin);
   const bookRef = useRef(book);
@@ -104,6 +106,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
   thoughtRef.current = thought;
   tagsRef.current = tags;
   attachRef.current = attachPage;
+  citeBookRef.current = citeBook;
   quoteRef.current = quoteDraft;
   originRef.current = origin;
   bookRef.current = book;
@@ -159,6 +162,7 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
       ...(context ? { context } : {}),
       ...(image ? { image } : {}),
       ...(originRef.current ? { origin: originRef.current } : {}),
+      ...(source === 'notebook' && !citeBookRef.current ? { citeBook: false as const } : {}),
     };
     try {
       const result = await (onSubmit ?? submitStore)(input);
@@ -362,6 +366,18 @@ const MudrecComposer: React.FC<MudrecComposerProps> = ({
             ? 'Из блокнота'
             : 'По выделению'}
       </p>
+      {source === 'notebook' && (
+        <label className='mudrec-attach'>
+          <input
+            type='checkbox'
+            checked={citeBook}
+            data-testid='mudrec-cite-book'
+            aria-label='Указывать книгу в дневнике'
+            onChange={(event) => setCiteBook(event.target.checked)}
+          />
+          Указывать книгу в дневнике
+        </label>
+      )}
       <div className='min-h-0 overflow-y-auto'>
         {(shownQuote.trim() || quoteDraft.trim()) && (
           <div className='mudrec-quote-box'>

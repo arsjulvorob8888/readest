@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { commandById } from '../commands';
 import {
   EMPTY_CARD_QUERY,
+  cardLead,
   cardStamp,
   filterCards,
   isDiaryWritten,
@@ -217,7 +218,9 @@ export const MudrecFullscreen: React.FC<{
                     <span className='mudrec-compact-title'>{entry.request.command}</span>
                     <span>{entry.request.book.title || 'Без названия'}</span>
                     <span>{cardStamp(entry.request.created_at)}</span>
-                    <span>{shortQuote(entry.request.quote)}</span>
+                    <span>
+                      {shortQuote(cardLead(entry.request.quote, entry.request.thought)?.text ?? '')}
+                    </span>
                     <span className='mudrec-badge'>
                       {isDiaryWritten(entry) ? 'записано' : 'не записано'}
                     </span>

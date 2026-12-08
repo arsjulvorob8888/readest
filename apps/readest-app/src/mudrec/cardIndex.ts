@@ -56,6 +56,21 @@ export const stepIndex = (index: number, delta: number, length: number): number 
   return next;
 };
 
+/**
+ * Главный текст карточки. Цитата, если она есть: кавычки и подпись «Моя мысль» остаются.
+ * Без цитаты мысль сама становится этим текстом, без пустых «».
+ */
+export const cardLead = (
+  quote: string,
+  thought: string,
+): { text: string; quoted: boolean } | null => {
+  const primary = quote.trim();
+  if (primary) return { text: primary, quoted: true };
+  const note = thought.trim();
+  if (note) return { text: note, quoted: false };
+  return null;
+};
+
 export const shortQuote = (quote: string, limit = 80): string => {
   const flat = quote.replace(/\s+/g, ' ').trim();
   if (flat.length <= limit) return flat;

@@ -9,6 +9,7 @@ import {
 import { enqueueAndSend } from '@/mudrec/queue';
 import { buildRequest } from '@/mudrec/payload';
 import type { RelayFetch } from '@/mudrec/client';
+import type { MudrecSelectionInput } from '@/mudrec/types';
 import {
   DIARY_QUEUED_LABEL,
   DIARY_UNREACHABLE_LABEL,
@@ -163,7 +164,12 @@ describe('блокнот → Мудрец', () => {
   });
 
   it('меню блокнота шлёт предзаполненную мысль и пустую цитату', () => {
-    const sent: Array<{ command: string; quote: string; thought: string }> = [];
+    const sent: Array<{
+      command: string;
+      quote: string;
+      thought: string;
+      citeBook?: boolean;
+    }> = [];
     render(
       <MudrecComposer
         quote=''
@@ -187,6 +193,8 @@ describe('блокнот → Мудрец', () => {
     expect(screen.getByRole('button', { name: 'Связать с прошлой мыслью' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Объяснить простыми словами' })).toBeTruthy();
     expect(screen.getByLabelText('Моя мысль')).toHaveProperty('value', 'мысль из блокнота');
+    const citeBook = screen.getByRole('checkbox', { name: 'Указывать книгу в дневнике' });
+    expect((citeBook as HTMLInputElement).checked).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Объяснить простыми словами' }));
     expect(sent[0]).toMatchObject({
@@ -196,6 +204,44 @@ describe('блокнот → Мудрец', () => {
       book,
       location: reading,
     });
+    expect(sent[0]?.citeBook).toBeUndefined();
+  });
+
+  it('снятая галочка оставляет книгу в карточке и помечает, что в дневник она не нужна', () => {
+    const sent: MudrecSelectionInput[] = [];
+    render(
+      <MudrecComposer
+        quote=''
+        initialThought='мысль без книги'
+        book={book}
+        location={reading}
+        source='notebook'
+        onClose={() => {}}
+        onSubmit={async (input) => {
+          sent.push(input);
+          return { ok: true };
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Указывать книгу в дневнике' }));
+    fireEvent.click(screen.getByRole('button', { name: 'В дневник' }));
+    expect(sent[0]?.citeBook).toBe(false);
+    expect(sent[0]?.book).toEqual(book);
+    expect(sent[0]?.location).toEqual(reading);
+  });
+
+  it('в меню выделения галочки про книгу нет', () => {
+    render(
+      <MudrecComposer
+        quote='цитата со страницы'
+        book={book}
+        location={reading}
+        source='menu'
+        onClose={() => {}}
+        onSubmit={async () => ({ ok: true })}
+      />,
+    );
+    expect(screen.queryByRole('checkbox', { name: 'Указывать книгу в дневнике' })).toBeNull();
   });
 });
 
