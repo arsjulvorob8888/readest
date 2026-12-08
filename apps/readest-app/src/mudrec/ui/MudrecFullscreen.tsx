@@ -133,7 +133,7 @@ export const MudrecFullscreen: React.FC<{
         </div>
         <button
           type='button'
-          className='mudrec-icon-btn'
+          className='mudrec-collapse'
           title='Свернуть (Ctrl+Shift+M)'
           aria-label='Свернуть'
           onClick={onClose}
