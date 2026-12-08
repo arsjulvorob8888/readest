@@ -8,7 +8,7 @@ import {
   STATUS_LABEL,
 } from '../messages';
 import { SafeMarkdown } from '../markdown';
-import { shortQuote } from '../cardIndex';
+import { cardLead, shortQuote } from '../cardIndex';
 import { commandById } from '../commands';
 import {
   ANSWER_DIARY_QUEUED_LABEL,
@@ -134,6 +134,7 @@ export const MudrecEntryList: React.FC<{
         const written =
           saved?.state === 'written' ||
           (diaryCommand && (entry.diaryWrite?.state === 'written' || entry.status === 'diary'));
+        const lead = cardLead(entry.request.quote, entry.request.thought);
         const id = entry.request.request_id;
         const editing = editingId === id;
         const statusText =
@@ -384,13 +385,13 @@ export const MudrecEntryList: React.FC<{
                 </div>
               </form>
             )}
-            {!editing && (
+            {!editing && lead && (
               <blockquote
                 ref={keepSelectionGesture}
                 className='mudrec-quote mudrec-selectable'
                 data-mudrec-selectable=''
               >
-                «{entry.request.quote}»
+                {lead.quoted ? `«${lead.text}»` : lead.text}
               </blockquote>
             )}
             {entry.request.image?.data && (
@@ -416,7 +417,7 @@ export const MudrecEntryList: React.FC<{
                 {saved.message}
               </p>
             )}
-            {!editing && entry.request.thought && (
+            {!editing && lead?.quoted && entry.request.thought && (
               <p
                 ref={keepSelectionGesture}
                 className='mudrec-note mudrec-selectable'

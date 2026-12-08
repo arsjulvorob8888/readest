@@ -11,6 +11,7 @@ import {
   type Rng,
   type SynthesisCandidate,
 } from '../synthesisPick';
+import { cardLead } from '../cardIndex';
 import type { MudrecEntry, MudrecSelectionInput, SynthesisMode } from '../types';
 
 const toCandidate = (entry: MudrecEntry, counts: Record<string, number>): SynthesisCandidate => ({
@@ -67,32 +68,37 @@ const Side: React.FC<{ mark: string; entry: MudrecEntry; count: number }> = ({
   mark,
   entry,
   count,
-}) => (
-  <article
-    className='mudrec-synth-side'
-    data-request-id={entry.request.request_id}
-    data-testid={`mudrec-synthesis-${mark}`}
-  >
-    <h3>
-      {mark} · {entry.request.book.title || 'Без названия'}
-    </h3>
-    <p className='mudrec-hint'>{entry.request.command}</p>
-    <blockquote className='mudrec-quote mudrec-selectable' data-mudrec-selectable=''>
-      {entry.request.quote}
-    </blockquote>
-    {entry.request.thought && (
-      <p className='mudrec-note mudrec-selectable' data-mudrec-selectable=''>
-        Моя мысль: {entry.request.thought}
-      </p>
-    )}
-    {entry.answer && (
-      <div className='mudrec-answer mudrec-selectable' data-mudrec-selectable=''>
-        {entry.answer}
-      </div>
-    )}
-    <p className='mudrec-hint'>в синтезе: {count}</p>
-  </article>
-);
+}) => {
+  const lead = cardLead(entry.request.quote, entry.request.thought);
+  return (
+    <article
+      className='mudrec-synth-side'
+      data-request-id={entry.request.request_id}
+      data-testid={`mudrec-synthesis-${mark}`}
+    >
+      <h3>
+        {mark} · {entry.request.book.title || 'Без названия'}
+      </h3>
+      <p className='mudrec-hint'>{entry.request.command}</p>
+      {lead && (
+        <blockquote className='mudrec-quote mudrec-selectable' data-mudrec-selectable=''>
+          {lead.text}
+        </blockquote>
+      )}
+      {lead?.quoted && entry.request.thought && (
+        <p className='mudrec-note mudrec-selectable' data-mudrec-selectable=''>
+          Моя мысль: {entry.request.thought}
+        </p>
+      )}
+      {entry.answer && (
+        <div className='mudrec-answer mudrec-selectable' data-mudrec-selectable=''>
+          {entry.answer}
+        </div>
+      )}
+      <p className='mudrec-hint'>в синтезе: {count}</p>
+    </article>
+  );
+};
 
 export const MudrecSynthesis: React.FC<{
   entries: MudrecEntry[];
@@ -331,7 +337,7 @@ export const MudrecSynthesis: React.FC<{
                   <span className='mudrec-compact-title'>
                     {entry.request.book.title || 'Без названия'}
                   </span>
-                  <span>{entry.request.quote}</span>
+                  <span>{cardLead(entry.request.quote, entry.request.thought)?.text ?? ''}</span>
                 </button>
               </li>
             ))}

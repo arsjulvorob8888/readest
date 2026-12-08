@@ -229,6 +229,7 @@ const sanitizeEntry = (value: unknown): MudrecEntry | null => {
     ...(mentor ? { mentor } : {}),
     ...(pick(value, 'edited') === true ? { edited: true } : {}),
     ...(pick(value, 'diaryStale') === true ? { diaryStale: true } : {}),
+    ...(pick(value, 'diaryOmitsBook') === true ? { diaryOmitsBook: true } : {}),
     ...postTrackFromStored(value),
   };
 };

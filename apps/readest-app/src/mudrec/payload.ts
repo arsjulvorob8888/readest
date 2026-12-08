@@ -2,6 +2,7 @@ import { commandById } from './commands';
 import { buildSynthesisPayload } from './synthesisPayload';
 import type {
   MudrecCommandRequest,
+  MudrecContext,
   MudrecImage,
   MudrecLocation,
   MudrecSelectionInput,
@@ -106,6 +107,37 @@ export const buildRequest = (
     request.origin = origin;
   }
   return request;
+};
+
+/** Из context реле берёт главу, если в location её нет. Эти поля — сведения о книге. */
+const BOOK_CONTEXT_KEYS = [
+  'chapter',
+  'toc_path',
+  'section_heading',
+  'book_meta',
+  'progress',
+] as const satisfies readonly (keyof MudrecContext)[];
+
+/**
+ * Копия запроса без книги.
+ * Реле собирает строку источника из book (название и автор), location
+ * (глава, страница, процент) и context.chapter и печатает её, только если она не пустая.
+ * Пустые строки и null строку не создают. Карточка хранит исходный request.
+ */
+export const commandWithoutBook = (request: MudrecCommandRequest): MudrecCommandRequest => {
+  let context: MudrecContext | undefined;
+  if (request.context) {
+    context = { ...request.context };
+    for (const key of BOOK_CONTEXT_KEYS) delete context[key];
+    if (Object.keys(context).length === 0) context = undefined;
+  }
+  const { context: _context, ...rest } = request;
+  return {
+    ...rest,
+    book: { title: '', author: '' },
+    location: { cfi: '', chapter: '', page: null, percent: null },
+    ...(context ? { context } : {}),
+  };
 };
 
 /** В реле уходит картинка без локальной миниатюры. */

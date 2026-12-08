@@ -17,7 +17,7 @@ import {
   RELAY_DOWN_MESSAGE,
   RELAY_POST_TIMEOUT_MS,
 } from './messages';
-import { buildRequest } from './payload';
+import { buildRequest, commandWithoutBook } from './payload';
 import { bumpSynthesisCounts } from './storage';
 import {
   DIARY_NOT_QUEUED_LABEL,
@@ -34,6 +34,12 @@ import { MudrecRelayError } from './relayUrl';
 import type { DiaryWrite, MudrecAnswer, MudrecEntry, MudrecSelectionInput } from './types';
 
 const DIARY_COMMAND = commandById('diary')?.label ?? 'В дневник';
+
+/** В реле уходит копия без книги, карточка хранит исходный request. */
+const requestForRelay = (
+  request: MudrecEntry['request'],
+  omitBook: boolean | undefined,
+): MudrecEntry['request'] => (omitBook ? commandWithoutBook(request) : request);
 
 const cap = (entries: MudrecEntry[]): MudrecEntry[] => entries.slice(0, HISTORY_LIMIT);
 
@@ -437,6 +443,7 @@ export const enqueueAndSend = async (
   },
 ): Promise<SendResult> => {
   const request = buildRequest(input, { now: options.now, requestId: options.requestId });
+  const omitBook = input.citeBook === false;
   if (request.synthesis) {
     const ids = [request.synthesis.a.request_id];
     if (request.synthesis.b?.request_id) ids.push(request.synthesis.b.request_id);
@@ -447,6 +454,7 @@ export const enqueueAndSend = async (
     request,
     status: 'pending',
     delivery: 'queued',
+    ...(omitBook ? { diaryOmitsBook: true } : {}),
     ...(diary ? { diaryWrite: { state: 'writing' } } : {}),
   };
   const listed = cap([base, ...options.entries]);
@@ -455,7 +463,7 @@ export const enqueueAndSend = async (
   const nowMs = (options.now ?? (() => new Date()))().getTime();
   try {
     const body = await withTimeout(
-      postCommand(options.relayUrl, request, options.fetchImpl),
+      postCommand(options.relayUrl, requestForRelay(request, omitBook), options.fetchImpl),
       timeoutMs,
     );
     if (diary) {
@@ -542,7 +550,10 @@ export const retryQueued = async (
       continue;
     }
     try {
-      const body = await withTimeout(postCommand(relayUrl, entry.request, fetchImpl), timeoutMs);
+      const body = await withTimeout(
+        postCommand(relayUrl, requestForRelay(entry.request, entry.diaryOmitsBook), fetchImpl),
+        timeoutMs,
+      );
       if (isDiary(entry)) {
         next.push(
           markAccepted(
